@@ -4,6 +4,9 @@ on:
   push:
     branches: [main, 'release/**']
   pull_request:
+  # Ручной прогон на любой ветке (например, audit/full-analysis-2026-11-27)
+  # до открытия PR: Actions → CI → Run workflow → выбрать ветку.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
