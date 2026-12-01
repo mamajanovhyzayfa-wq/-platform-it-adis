@@ -1,4 +1,4 @@
-From c52e4b7c11084d5c750b979425cfe914dc65ab92 Mon Sep 17 00:00:00 2001
+From f4ed8c5904d92a0eeb73f7c870ddf156d07b3a49 Mon Sep 17 00:00:00 2001
 From: huzayfa <majanovhyzayfa@gmail.com>
 Date: Sat, 28 Nov 2026 02:53:59 +0000
 Subject: [PATCH] Close the audit findings and prepare the P0-1 deployment
@@ -26,7 +26,7 @@ Also adds docs/deployment/P0_fix.md, the owner runbook for the 503
 API_NOT_CONFIGURED blocker.
 ---
  .env.production.example                       |    6 +
- .github/workflows/ci.yml                      |  179 +-
+ .github/workflows/ci.yml                      |  182 +-
  .github/workflows/production-health.yml       |   80 +
  .oxlintrc.json                                |   16 +-
  apps/api/package-lock.json                    |  809 +++---
@@ -249,7 +249,7 @@ API_NOT_CONFIGURED blocker.
  package.json                                  |    2 -
  src/styles/landing/commercial.css             |    5 -
  src/styles/landing/modals.css                 |    7 -
- 224 files changed, 6259 insertions(+), 5361 deletions(-)
+ 224 files changed, 6262 insertions(+), 5361 deletions(-)
  create mode 100644 .github/workflows/production-health.yml
  create mode 100644 apps/api/prisma/migrations/20261127120000_attachment_owner_and_pending_email/migration.sql
  create mode 100644 apps/api/prisma/migrations/20261127150000_fk_delete_rules_and_indexes/migration.sql
@@ -295,10 +295,20 @@ index 80b0f03..def823d 100644
  # Домен не нужен: sslip.io резолвит хостнейм в зашитый IP.
  # Для сервера 203.0.113.10 задайте 203-0-113-10.sslip.io (дефисы вместо точек).
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index 7231f2f..fd54a5b 100644
+index 7231f2f..5e2a980 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -55,6 +55,18 @@ jobs:
+@@ -4,6 +4,9 @@ on:
+   push:
+     branches: [main, 'release/**']
+   pull_request:
++  # Ручной прогон на любой ветке (например, audit/full-analysis-2026-11-27)
++  # до открытия PR: Actions → CI → Run workflow → выбрать ветку.
++  workflow_dispatch:
+ 
+ concurrency:
+   group: ci-${{ github.ref }}
+@@ -55,6 +58,18 @@ jobs:
        - run: npx prisma generate
        - run: npx prisma migrate deploy
        - run: npm run build
@@ -317,7 +327,7 @@ index 7231f2f..fd54a5b 100644
        - name: Bootstrap администратора на чистой БД (идемпотентность и логи)
          env:
            NODE_ENV: production
-@@ -103,6 +115,33 @@ jobs:
+@@ -103,6 +118,33 @@ jobs:
              await prisma.$disconnect()
            }
            NODE
@@ -351,7 +361,7 @@ index 7231f2f..fd54a5b 100644
        - run: npm test
  
    # Bootstrap администратора на реальном PostgreSQL: пять сценариев, каждый —
-@@ -196,14 +235,64 @@ jobs:
+@@ -196,14 +238,64 @@ jobs:
            echo "COMPOSE_ENV=$env_file" >>"$GITHUB_ENV"
        - name: Домен основного филиала на localhost
          run: echo '127.0.0.1 primary.local' | sudo tee -a /etc/hosts
@@ -420,7 +430,7 @@ index 7231f2f..fd54a5b 100644
        - name: Дождаться /healthz и проверить состояние сервисов
          run: |
            compose() {
-@@ -262,6 +351,73 @@ jobs:
+@@ -262,6 +354,73 @@ jobs:
            done
        - name: Smoke через edge
          run: infrastructure/scripts/smoke.sh http://primary.local:8080 --origin https://primary.local
@@ -494,7 +504,7 @@ index 7231f2f..fd54a5b 100644
        - name: В логах приложения нет ERROR/FATAL/Unhandled
          run: |
            compose() {
-@@ -464,6 +620,21 @@ jobs:
+@@ -464,6 +623,21 @@ jobs:
        - run: npm ci
        - run: npm run build
  
@@ -12477,7 +12487,7 @@ index 0000000..7187897
 +GitHub, поэтому эти шаги нельзя выполнить автоматически.
 diff --git a/docs/deployment/pr-audit-2026-11-27.md b/docs/deployment/pr-audit-2026-11-27.md
 new file mode 100644
-index 0000000..0109edf
+index 0000000..bf66507
 --- /dev/null
 +++ b/docs/deployment/pr-audit-2026-11-27.md
 @@ -0,0 +1,117 @@
@@ -12559,7 +12569,7 @@ index 0000000..0109edf
 +- API: 359 passed, 9 skipped; mobile: 20 passed; `npm run test:worker`: 7 passed.
 +- `oxlint` — 0 errors, 116 warnings; `knip` — 0 неиспользуемых файлов, зависимостей, экспортов и типов.
 +- Патч `docs/patches/0002-audit-fixes.patch` применяется к `main` через `git am` (exit 0), расхождение с веткой — только сам файл патча.
-+- CI в этом PR запускается впервые: до появления PR check-runs нет, потому что workflow триггерится на `pull_request` и push в `main`.
++- CI в этом PR запускается впервые: до появления PR check-runs нет, потому что workflow триггерится на `pull_request` и push в `main`. Чтобы прогнать проверки на ветке заранее, у `CI` есть `workflow_dispatch`: Actions → CI → Run workflow → ветка `audit/full-analysis-2026-11-27`.
 +
 +## Риски и как они сняты
 +
