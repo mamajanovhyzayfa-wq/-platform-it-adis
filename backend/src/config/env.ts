@@ -1,7 +1,10 @@
 import 'dotenv/config'
 import { z } from 'zod'
 
-const schema = z.object({
+/** Значения-заглушки, которые нельзя использовать в продакшене. */
+const PLACEHOLDER_SECRET = /change-me|replace-with|please|dev-|secret-only|example/i
+
+const baseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
   APP_ORIGIN: z.string().default('http://localhost:8081'),
@@ -41,5 +44,48 @@ const schema = z.object({
   EXPO_ACCESS_TOKEN: z.string().optional(),
 })
 
-export const env = schema.parse(process.env)
+/**
+ * В продакшене дефолтные и короткие секреты недопустимы: иначе любой, кто
+ * знает исходники, подписывает себе access-токен с ролью ADMIN. Проверка
+ * падает на старте, чтобы сервис не поднялся в небезопасной конфигурации.
+ */
+export const envSchema = baseSchema.superRefine((value, ctx) => {
+  if (value.NODE_ENV !== 'production') return
+
+  for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
+    const secret = value[key]
+    if (secret.length < 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message: 'в продакшене нужен секрет не короче 32 символов (например, openssl rand -base64 48)',
+      })
+    }
+    if (PLACEHOLDER_SECRET.test(secret)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message: 'значение-заглушка недопустимо в продакшене',
+      })
+    }
+  }
+
+  if (value.JWT_ACCESS_SECRET === value.JWT_REFRESH_SECRET) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['JWT_REFRESH_SECRET'],
+      message: 'JWT_REFRESH_SECRET должен отличаться от JWT_ACCESS_SECRET',
+    })
+  }
+
+  if (!value.APP_ORIGIN.startsWith('https://')) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['APP_ORIGIN'],
+      message: 'в продакшене нужен https-адрес сайта (CORS и куки не работают по http)',
+    })
+  }
+})
+
+export const env = envSchema.parse(process.env)
 export type Env = typeof env

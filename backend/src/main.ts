@@ -32,7 +32,8 @@ async function bootstrap(): Promise<void> {
   app.use('/api/video/webhooks', express.raw({ type: 'application/json', limit: '1mb' }), videoWebhookRouter)
   app.use(express.json({ limit: '1mb' }))
   if (env.NODE_ENV !== 'test') app.use(morgan('tiny'))
-  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument))
+  // Swagger описывает все маршруты и схемы — в продакшене он закрыт.
+  if (env.NODE_ENV !== 'production') app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument))
 
   // Модули, ещё не перенесённые в Nest: тот же сервер, тот же пул БД.
   // Каждый монтируется со своим обработчиком ошибок, чтобы 500 не проваливался в Nest.
@@ -50,7 +51,9 @@ async function bootstrap(): Promise<void> {
   // Напоминания о занятиях: цикл живёт в процессе API и останавливается при shutdown.
   const stopReminders = startLessonReminderLoop()
 
-  logger.log(`ITadis API: http://localhost:${env.PORT} (Swagger: /docs, health: /healthz)`)
+  logger.log(
+    `ITadis API: http://localhost:${env.PORT} (${env.NODE_ENV === 'production' ? '' : 'Swagger: /docs, '}health: /healthz)`,
+  )
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.log(`Получен ${signal}, завершаем работу`)

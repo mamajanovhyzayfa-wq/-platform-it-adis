@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react'
 import { roleOptions } from '../data.js'
+import { submitLead } from '../api.js'
 import { Icon, Modal } from './ui.jsx'
 
-const emptyForm = { name: '', phone: '', email: '', audience: 'Ученик' }
+const emptyForm = { name: '', phone: '', email: '', audience: 'Ученик', message: '' }
 
 function validate(form) {
   const errors = {}
   if (form.name.trim().length < 2) errors.name = 'Укажите имя'
-  if (form.phone.replace(/\D/g, '').length < 7) errors.phone = 'Укажите номер телефона'
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = 'Проверьте email'
+  if (form.phone.replace(/\D/g, '').length < 9) errors.phone = 'Укажите номер телефона'
+  if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = 'Проверьте email'
   return errors
 }
 
-/** Форма заявки на обучение: заявка сохраняется локально и подтверждается на экране. */
+/** Форма заявки на обучение: POST /api/leads, подтверждение — только после ответа сервера. */
 export function ApplicationModal({ open, onClose }) {
   const [form, setForm] = useState(emptyForm)
   const [errors, setErrors] = useState({})
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
+  const [failure, setFailure] = useState('')
 
   useEffect(() => {
     if (!open) return undefined
@@ -25,34 +27,32 @@ export function ApplicationModal({ open, onClose }) {
     setErrors({})
     setSending(false)
     setSent(false)
+    setFailure('')
     return undefined
   }, [open])
 
   const update = (field) => (event) => {
     setForm((current) => ({ ...current, [field]: event.target.value }))
     setErrors((current) => ({ ...current, [field]: undefined }))
+    setFailure('')
   }
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault()
     const nextErrors = validate(form)
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
     setSending(true)
-    window.setTimeout(() => {
-      try {
-        const stored = JSON.parse(localStorage.getItem('itadis-applications') ?? '[]')
-        localStorage.setItem(
-          'itadis-applications',
-          JSON.stringify([...stored, { ...form, createdAt: new Date().toISOString() }]),
-        )
-      } catch {
-        /* приватный режим: заявка не сохранится локально, но экран подтверждения покажем */
-      }
-      setSending(false)
+    setFailure('')
+    try {
+      await submitLead(form)
       setSent(true)
-    }, 650)
+    } catch (error) {
+      setFailure(error.message)
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -112,7 +112,6 @@ export function ApplicationModal({ open, onClose }) {
               inputMode="email"
               autoComplete="email"
               aria-invalid={Boolean(errors.email)}
-              required
             />
             {errors.email ? <em className="field-error">{errors.email}</em> : null}
           </label>
@@ -127,6 +126,23 @@ export function ApplicationModal({ open, onClose }) {
               ))}
             </select>
           </label>
+
+          <label className="field">
+            <span>Комментарий (необязательно)</span>
+            <textarea
+              value={form.message}
+              onChange={update('message')}
+              placeholder="Класс, предмет, удобное время для звонка"
+              rows={3}
+              maxLength={1000}
+            />
+          </label>
+
+          {failure ? (
+            <p className="form-error" role="alert">
+              {failure}
+            </p>
+          ) : null}
 
           <button type="submit" className="button" disabled={sending}>
             {sending ? 'Отправляем…' : 'Отправить'}
