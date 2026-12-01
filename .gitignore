@@ -40,3 +40,6 @@ backend/.pgdata
 
 # Ключи EAS Submit не должны попадать в репозиторий
 mobile/credentials/
+
+# Локальные ключи деплоя
+.deploy/
