@@ -164,6 +164,11 @@ export class AuthService {
     })
 
     if (!user || user.deletedAt || !user.isActive) {
+      // Причина отказа в логе: «пользователь не найден» (не выполнен seed) отличается от
+      // «неверный пароль», и по логу это видно без доступа к браузеру.
+      this.logger.warn(
+        `Вход не удался: ${user ? `аккаунт ${user.email} неактивен или удалён` : `пользователь ${input.identifier} не найден`}`,
+      )
       await writeAudit({
         action: 'auth.login.failed',
         entity: 'user',
@@ -175,6 +180,7 @@ export class AuthService {
 
     const passwordOk = await verifyPassword(input.password, user.passwordHash)
     if (!passwordOk) {
+      this.logger.warn(`Вход не удался: неверный пароль для ${user.email}`)
       await writeAudit({
         actorId: user.id,
         action: 'auth.login.failed',
@@ -196,6 +202,7 @@ export class AuthService {
     }
 
     const tokens = await this.issueTokens(user, meta)
+    this.logger.log(`Вход выполнен: ${user.email} (${user.role})`)
     await writeAudit({ actorId: user.id, action: 'auth.login', entity: 'user', entityId: user.id, ip: meta.ip ?? null })
     return { user: toPublicUser(user), tokens }
   }

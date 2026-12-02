@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from 'node:http'
 import { Logger } from '@nestjs/common'
 import { Server } from 'socket.io'
-import { env } from './config/env.js'
+import { isAllowedOrigin } from './config/origins.js'
 import { prisma } from './lib/prisma.js'
 import { verifyAccessToken } from './lib/security.js'
 
@@ -15,7 +15,8 @@ let io: Server | null = null
 
 export function initRealtime(server: HttpServer): Server {
   io = new Server(server, {
-    cors: { origin: env.APP_ORIGIN, credentials: true },
+    // Тот же allowlist, что и у REST: APP_ORIGIN + APP_ORIGINS (с «*» для поддоменов).
+    cors: { origin: (origin, callback) => callback(null, !origin || isAllowedOrigin(origin)), credentials: true },
   })
 
   io.use((socket, next) => {

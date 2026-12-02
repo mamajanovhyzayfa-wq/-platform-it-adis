@@ -10,6 +10,7 @@ import { Logger } from '@nestjs/common'
 import { AppModule } from './nest/app.module.js'
 import { AllExceptionsFilter } from './nest/common/all-exceptions.filter.js'
 import { env } from './config/env.js'
+import { allowedOrigins, isAllowedOrigin } from './config/origins.js'
 import { errorHandler } from './lib/errors.js'
 import { prisma } from './lib/prisma.js'
 import { legacyMounts } from './legacy-routers.js'
@@ -35,14 +36,25 @@ async function bootstrap(): Promise<void> {
 
   // cross-origin нужен, чтобы вложения из /uploads открывались в мобильном приложении и панели.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
-  // Только exact-origin: чужой Origin не получает ACAO, а не «разрешённый» заголовок
+  // Только allowlist: чужой Origin не получает ACAO, а не «разрешённый» заголовок
   // с нашим доменом (иначе прокси и кеши могут принять ответ за разрешённый).
+  // Список — APP_ORIGIN + APP_ORIGINS, где поддерживается «*» для поддоменов
+  // (https://*.freebuff.site): лендинг и панель живут на хостинге Sites.
   app.use(
     cors({
-      origin: (origin, callback) => callback(null, origin === undefined || origin === env.APP_ORIGIN),
+      origin: (origin, callback) => {
+        if (origin === undefined || isAllowedOrigin(origin)) {
+          callback(null, true)
+          return
+        }
+        // Отказ виден в логах: без этого браузерное «Failed to fetch» ничем не объяснить.
+        logger.warn(`CORS: Origin «${origin}» не входит в allowlist (${allowedOrigins.join(', ')})`)
+        callback(null, false)
+      },
       credentials: true,
     }),
   )
+  logger.log(`CORS: разрешены ${allowedOrigins.join(', ')}`)
   app.use(
     '/uploads',
     express.static(uploadsDir, { maxAge: '7d', index: false, fallthrough: false, dotfiles: 'deny', redirect: false }),

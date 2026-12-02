@@ -1,4 +1,4 @@
-import { Injectable, type PipeTransform } from '@nestjs/common'
+import { Injectable, Logger, type PipeTransform } from '@nestjs/common'
 import { z, ZodError } from 'zod'
 import { AppError } from '../../lib/errors.js'
 
@@ -11,6 +11,8 @@ import { AppError } from '../../lib/errors.js'
  */
 @Injectable()
 export class ZodValidationPipe implements PipeTransform {
+  private readonly logger = new Logger(ZodValidationPipe.name)
+
   constructor(private readonly schema: z.ZodType) {}
 
   transform(value: unknown): unknown {
@@ -18,6 +20,8 @@ export class ZodValidationPipe implements PipeTransform {
       return this.schema.parse(value)
     } catch (error) {
       if (error instanceof ZodError) {
+        // Поля без значений: видно, какой шаг формы не совпал со схемой контроллера.
+        this.logger.warn(`Тело запроса не прошло валидацию: ${error.issues.map((issue) => issue.path.join('.')).join(', ')}`)
         throw new AppError(
           422,
           'VALIDATION_ERROR',

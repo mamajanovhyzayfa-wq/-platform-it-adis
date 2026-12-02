@@ -45,8 +45,11 @@ async function request(
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
 
+  const url = `${BASE}${path}`
+  console.info(`[api] → ${method} ${url}`)
+
   try {
-    const response = await fetch(`${BASE}${path}`, {
+    const response = await fetch(url, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -55,18 +58,36 @@ async function request(
 
     const text = await response.text()
     const data = text ? parseJson(text) : null
+    const contentType = response.headers.get('content-type') ?? ''
 
     if (!response.ok) {
+      // Статический хостинг без прокси отвечает 405 или HTML: запрос не дошёл до API.
+      // Отдельная ветка нужна, чтобы в консоли была причина, а не только «не принято».
+      if (!contentType.includes('application/json')) {
+        console.error(
+          `[api] ← ${response.status} ${response.statusText || ''} ${url}: ответ не JSON (${contentType || 'без content-type'}).`,
+          'Похоже, запрос не дошёл до backend: проверьте прокси /api на сайте и VITE_API_URL.',
+        )
+        throw new ApiError(
+          `Сервер ответил ${response.status} вместо JSON. Запрос не дошёл до API — проверьте прокси сайта.`,
+          response.status,
+        )
+      }
+
+      console.error(`[api] ← ${response.status} ${url}:`, data ?? text.slice(0, 300))
       const message = data?.error?.message ?? (response.status === 429 ? rateLimit : fallback)
       throw new ApiError(message, response.status)
     }
 
+    console.info(`[api] ← ${response.status} ${url}`)
     return data
   } catch (error) {
     if (error instanceof ApiError) throw error
     if (error?.name === 'AbortError') {
+      console.error(`[api] ← таймаут (${TIMEOUT_MS} мс) ${url}`)
       throw new ApiError('Сервер не ответил за 15 секунд. Проверьте соединение и попробуйте снова.')
     }
+    console.error(`[api] ← сетевая ошибка ${url}:`, error)
     throw new ApiError('Не удалось связаться с сервером. Проверьте соединение и попробуйте снова.')
   } finally {
     window.clearTimeout(timer)

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import { Prisma, type ApplicationStatus, type ApplicationType, type RoleName } from '@prisma/client'
 import { z } from 'zod'
 import { badRequest, notFound } from '../../../lib/errors.js'
@@ -107,6 +107,8 @@ function toCard(application: ApplicationRow): ApplicationCard {
  */
 @Injectable()
 export class ApplicationsService {
+  private readonly logger = new Logger(ApplicationsService.name)
+
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async create(input: ApplicationCreateInput): Promise<{ id: string; status: ApplicationStatus }> {
@@ -123,6 +125,9 @@ export class ApplicationsService {
       },
       select: { id: true, status: true },
     })
+
+    // Лог создания: по нему видно, что заявка дошла до записи в БД, а не потерялась в прокси.
+    this.logger.log(`Заявка ${application.id} сохранена: ${input.type}, роль ${input.role}`)
 
     await writeAudit({
       action: 'application.created',

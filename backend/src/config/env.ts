@@ -10,6 +10,9 @@ const baseSchema = z.object({
   // Сколько прокси-хопов стоит перед API: за Caddy — 1. Пусто — X-Forwarded-* не доверяем.
   TRUST_PROXY: z.string().trim().default(''),
   APP_ORIGIN: z.string().default('http://localhost:8081'),
+  // Дополнительные адреса сайта через запятую. «*» разрешает поддомены:
+  // https://*.freebuff.site — хостинг лендинга и панели (Sites).
+  APP_ORIGINS: z.string().trim().default('https://*.freebuff.site'),
   DATABASE_URL: z.string().default('postgresql://itadis:itadis@localhost:5432/itadis?schema=public'),
   JWT_ACCESS_SECRET: z.string().min(16).default('dev-access-secret-change-me'),
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-refresh-secret-change-me'),

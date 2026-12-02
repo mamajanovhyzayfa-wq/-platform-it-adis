@@ -215,6 +215,81 @@ docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml u
 
 ---
 
+## Диагностика: «вход не работает» и «заявка не отправляется»
+
+Симптомы в браузере и их причины (проверять по порядку):
+
+| Что видно | Причина | Где чинить |
+|---|---|---|
+| `405` на `POST /api/auth/login` и `/api/applications`, в ответе HTML лендинга | сайт опубликован как статика, без воркера-прокси `sites/worker.js` | переопубликовать сайт с `freebuff.sites.json` (там `entrypoint: worker.js`) |
+| `404` на `/api/applications` | на сервере работает старый образ без модуля заявок | `git pull` + `up -d --build backend` |
+| `401 «Неверный email/телефон или пароль»` на `student@itadis.com` | сид не выполнен на боевой БД (или другой `DATABASE_URL`) | `node prisma/seed.ts` в контейнере backend |
+| `CORS`/`Failed to fetch`, `ACAO: http://localhost:8081` | в `.env` сервера неверный `APP_ORIGIN` | задать `APP_ORIGIN=https://platform-it-adis-nmtovk.freebuff.site` и перезапустить backend |
+
+Проверка API снаружи (сайт не участвует):
+
+```bash
+curl -fsS http://178.95.255.37:4000/healthz; echo
+curl -sS -o /dev/null -w '%{http_code}\n' -X OPTIONS http://178.95.255.37:4000/api/auth/login \
+  -H 'Origin: https://platform-it-adis-nmtovk.freebuff.site' \
+  -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type'
+# ожидается 204 и Access-Control-Allow-Origin: https://platform-it-adis-nmtovk.freebuff.site
+```
+
+Перезапуск backend, миграции и сид на сервере:
+
+```bash
+ssh root@178.95.255.37
+cd /opt/itadis
+git pull --ff-only origin main
+
+# .env: адрес сайта и разрешённые Origin (CORS). APP_ORIGIN обязателен и с https.
+sed -i 's|^APP_ORIGIN=.*|APP_ORIGIN=https://platform-it-adis-nmtovk.freebuff.site|' .env
+grep -q '^APP_ORIGINS=' .env || echo 'APP_ORIGINS=https://*.freebuff.site' >> .env
+
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml up -d --build backend
+# entrypoint сам выполняет `prisma migrate deploy` — в логах «No pending migrations to apply»
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml logs --tail=40 backend
+
+# Сид: в prod-образе нет tsx, поэтому seed.ts запускается Node 24 напрямую (type stripping).
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml exec backend node prisma/seed.ts
+```
+
+Проверка после перезапуска:
+
+```bash
+API=http://178.95.255.37:4000
+curl -sS -X POST "$API/api/auth/login" -H 'content-type: application/json' \
+  -d '{"identifier":"student@itadis.com","password":"123456"}' | head -c 200; echo
+curl -sS -X POST "$API/api/applications" -H 'content-type: application/json' \
+  -d '{"type":"STUDY","name":"Проверка","phone":"+996700000000","email":"check@example.com","role":"STUDENT","consent":true}' | head -c 200; echo
+# первый ответ — JSON с accessToken, второй — {"id":…,"status":"NEW"}
+```
+
+То же самое локально (без Docker):
+
+```bash
+cd backend
+cat > .env <<'EOF'
+DATABASE_URL=postgresql://itadis:itadis@localhost:5432/itadis?schema=public
+APP_ORIGIN=http://localhost:5173
+APP_ORIGINS=https://*.freebuff.site
+JWT_ACCESS_SECRET=local-access-secret-0123456789abcdef
+JWT_REFRESH_SECRET=local-refresh-secret-0123456789abcdef
+EOF
+npx prisma migrate deploy
+npx prisma db seed      # те же аккаунты @itadis.com / 123456
+npm run dev             # API на http://localhost:4000
+
+# в другом терминале — лендинг
+cd ..
+VITE_API_URL=http://localhost:4000/api npm run dev
+```
+
+Если локально всё работает, а на сайте нет — смотрите в DevTools Network адрес запроса: он должен быть `https://platform-it-adis-nmtovk.freebuff.site/api/...` (тот же origin), а не `http://178.95.255.37:4000/...` (смешанный контент браузер блокирует).
+
+---
+
 ## Ограничения, о которых стоит знать
 
 - **Один `APP_ORIGIN`.** CORS и Socket.IO пускают только точный origin из `APP_ORIGIN`.
