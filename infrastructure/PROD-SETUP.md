@@ -1,0 +1,227 @@
+# Production: HTTPS для API, закрытые порты и передеплой backend
+
+Пошаговый запуск на VPS (`178.95.255.37`). Выполнять по порядку, команды — от пользователя
+с `sudo` (или root). Всё, что нужно из репозитория, уже лежит в `main`.
+
+Итоговая схема:
+
+```
+Интернет ──80/443──▶ Caddy (TLS, HSTS) ──▶ backend:4000 (только loopback)
+                                              ├── postgres:5432 (только loopback)
+                                              └── redis:6379    (только loopback)
+```
+
+Порты 4000, 5432 и 6379 после шага 4 наружу не публикуются: в `docker-compose.yml` они
+привязаны к `127.0.0.1`, а `BACKEND_BIND=127.0.0.1` убирает публикацию API.
+
+---
+
+## 1. DNS для API
+
+Нужно DNS-имя: Let's Encrypt не выдаёт сертификат на голый IP.
+
+```bash
+# на сервере: запись должна указывать на этот сервер
+dig +short api.itadis.kg
+# ожидается 178.95.255.37
+```
+
+Домена нет? Используйте `nip.io` — он резолвит имя в зашитый IP, и HTTP-01 проходит:
+`api.178.95.255.37.nip.io`. Это рабочий, но публичный сервис: для продакшена лучше
+собственный поддомен.
+
+## 2. Обновить код на сервере
+
+```bash
+cd /opt/itadis          # путь к репозиторию на сервере
+git status --short      # локальных правок в docker-compose.yml быть не должно
+git pull --ff-only origin main
+```
+
+Если репозитория на сервере нет:
+
+```bash
+sudo git clone https://github.com/mamajanovhyzayfa-wq/-platform-it-adis.git /opt/itadis
+cd /opt/itadis
+```
+
+Новый `main` содержит миграции `20261201194653_add_payments` и
+`20261202120000_livedigital_video` — они уже применены к боевой БД. `prisma migrate deploy`
+в контейнере увидит их в `_prisma_migrations` и ничего не будет менять повторно.
+
+## 3. Переменные окружения
+
+Создать `/opt/itadis/.env` (права `600`, файл в `.gitignore`):
+
+```bash
+cd /opt/itadis
+cat > .env <<'EOF'
+# --- HTTPS ---
+API_DOMAIN=api.itadis.kg
+APP_ORIGIN=https://platform-it-adis-nmtovk.freebuff.site
+
+# --- Сеть: наружу только Caddy ---
+BACKEND_BIND=127.0.0.1
+BACKEND_PORT=4000
+POSTGRES_PORT=5432
+REDIS_PORT=6379
+
+# --- База ---
+POSTGRES_USER=itadis
+POSTGRES_PASSWORD=ЗАМЕНИТЕ_НА_ТЕКУЩИЙ_ПАРОЛЬ
+POSTGRES_DB=itadis
+
+# --- Секреты: openssl rand -base64 48, два разных значения ---
+JWT_ACCESS_SECRET=
+JWT_REFRESH_SECRET=
+
+# --- LiveDigital (пусто = видео отвечает 503, остальной API работает) ---
+LIVEDIGITAL_API_URL=https://moodhood-api.livedigital.space/v1
+LIVEDIGITAL_PERSONAL_TOKEN=
+LIVEDIGITAL_SPACE_ID=
+LIVEDIGITAL_WEBHOOK_SECRET=
+EOF
+chmod 600 .env
+```
+
+Секреты:
+
+```bash
+sed -i "s|^JWT_ACCESS_SECRET=.*|JWT_ACCESS_SECRET=$(openssl rand -base64 48)|" .env
+sed -i "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=$(openssl rand -base64 48)|" .env
+```
+
+`POSTGRES_PASSWORD` должен совпадать с текущим паролем базы (в томе `postgres_data` он
+зафиксирован при первой инициализации). Смена пароля — шаг 8.
+
+`NODE_ENV=production` задан в compose: backend не стартует с JWT-секретами короче 32
+символов, заглушками или с `APP_ORIGIN` без `https://` (`backend/src/config/env.ts`).
+Смена JWT-секретов разлогинивает всех — один раз это ожидаемо.
+
+## 4. Закрыть порты
+
+Docker публикует порты в обход `ufw`, поэтому защита сделана на уровне привязки
+(`127.0.0.1`), а `ufw` закрывает всё остальное:
+
+```bash
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow 22/tcp        # SSH: если порт другой — укажите свой
+sudo ufw allow 80/tcp        # ACME + редирект на HTTPS
+sudo ufw allow 443/tcp
+sudo ufw allow 443/udp       # HTTP/3
+sudo ufw --force enable
+sudo ufw status verbose
+```
+
+Если у провайдера есть внешний файрвол/security group — там тоже откройте 22, 80, 443
+и удалите правила для 4000, 5432, 6379.
+
+## 5. Передеплой backend и Caddy
+
+```bash
+cd /opt/itadis
+# проверка подстановки переменных (ничего не запускает)
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml config >/dev/null && echo "compose ok"
+
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml up -d --build
+```
+
+Что должно быть в логах:
+
+```bash
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml logs --tail=100 backend
+# [entrypoint] prisma migrate deploy
+# No pending migrations to apply.   (или список применённых)
+# ITadis API: http://localhost:4000 (health: /healthz)
+
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml logs --tail=50 caddy
+# certificate obtained successfully ... api.itadis.kg
+```
+
+Проверить, что наружу смотрит только Caddy:
+
+```bash
+sudo ss -ltnp | grep -E ':(80|443|4000|5432|6379)\b'
+# 80/443 — docker-proxy (caddy)
+# 4000/5432/6379 — только 127.0.0.1
+```
+
+Если на `0.0.0.0:4000` всё ещё висит старый процесс API (не из compose) — остановите его
+(`systemctl stop <юнит>` или `kill <pid>`), иначе `up` упадёт с «address already in use».
+
+## 6. Проверки (со своего компьютера, не с сервера)
+
+```bash
+API=https://api.itadis.kg
+
+curl -fsS "$API/healthz"; echo
+curl -fsSI "$API/api/health" | grep -iE 'strict-transport-security|x-content-type|referrer-policy'
+curl -sS -o /dev/null -w 'http -> %{http_code}\n' "http://api.itadis.kg/api/health"   # 308
+
+# закрытые порты: ожидается refused / timeout
+nc -zv -w3 178.95.255.37 5432
+nc -zv -w3 178.95.255.37 6379
+nc -zv -w3 178.95.255.37 4000
+```
+
+Вход через HTTPS (подставьте реальный пароль администратора, в файлы его не пишите):
+
+```bash
+curl -fsS -X POST "$API/api/auth/login" \
+  -H 'content-type: application/json' \
+  -d '{"email":"admin@itadis.kg","password":"<пароль>"}' | head -c 300
+```
+
+Ожидается JSON с `accessToken`, а не HTML и не ошибка TLS.
+
+## 7. Переключить сайт на HTTPS-API
+
+Прокси сайта (`sites/worker.js`) сейчас по умолчанию ходит на `http://178.95.255.37.nip.io:4000`.
+После шага 6 задайте переменную сайта и переопубликуйте его:
+
+- Sites → проект `platform-it-adis` → Settings → переменные: `API_ORIGIN=https://api.itadis.kg`
+- затем деплой сайта (это можно поручить агенту: «передеплой сайт с API_ORIGIN=…»).
+
+## 8. Сменить пароль PostgreSQL (рекомендуется)
+
+Порты закрыты, но пароль `itadis` из примеров всё ещё слабый:
+
+```bash
+cd /opt/itadis
+docker compose exec postgres psql -U itadis -d itadis \
+  -c "ALTER USER itadis WITH PASSWORD 'НОВЫЙ_ПАРОЛЬ';"
+# затем обновить POSTGRES_PASSWORD в .env и перезапустить backend
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml up -d backend
+```
+
+## 9. Откат
+
+Миграции не откатываются автоматически (forward-only). Откат кода:
+
+```bash
+cd /opt/itadis
+git log --oneline -3
+git checkout <предыдущий-коммит>
+docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml up -d --build backend
+```
+
+Остановить всё: `docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml down`
+(данные в томах сохраняются).
+
+---
+
+## Ограничения, о которых стоит знать
+
+- **Один `APP_ORIGIN`.** CORS и Socket.IO пускают только точный origin из `APP_ORIGIN`.
+  Если админ-панель будет на другом домене, браузерные запросы к API заблокируются:
+  панель нужно либо проксировать через тот же домен (`/admin`), либо расширить
+  allowlist в `backend/src/main.ts` и `backend/src/realtime.ts`.
+- **Вложения.** В `docker-compose.prod.yml` каталог `/app/uploads` вынесен в том `uploads`,
+  иначе пересборка образа стирает загруженные файлы.
+- **Сертификат.** `tls internal` (самоподписанный) не подходит: Worker сайта и браузеры
+  не доверяют ему. Нужен домен с валидным Let's Encrypt — Caddy получает его сам.
+- **127.0.0.1 и внешний доступ.** После шага 5 подключиться к БД с ноутбука
+  (`psql -h 178.95.255.37`) больше нельзя — это и есть цель. Для администрирования
+  используйте `docker compose exec postgres psql -U itadis -d itadis` на сервере или
+  SSH-туннель: `ssh -L 5432:127.0.0.1:5432 user@178.95.255.37`.

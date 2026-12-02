@@ -22,13 +22,23 @@ import { closeRealtime, initRealtime } from './realtime.js'
 const logger = new Logger('Bootstrap')
 
 async function bootstrap(): Promise<void> {
-  // bodyParser отключён: вебхукам LiveKit нужно сырое тело до express.json.
+  // bodyParser отключён: вебхукам LiveDigital нужно сырое тело до express.json.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false })
 
   // cross-origin нужен, чтобы вложения из /uploads открывались в мобильном приложении и панели.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
-  app.use(cors({ origin: env.APP_ORIGIN, credentials: true }))
-  app.use('/uploads', express.static(uploadsDir, { maxAge: '7d', index: false, fallthrough: false }))
+  // Только exact-origin: чужой Origin не получает ACAO, а не «разрешённый» заголовок
+  // с нашим доменом (иначе прокси и кеши могут принять ответ за разрешённый).
+  app.use(
+    cors({
+      origin: (origin, callback) => callback(null, origin === undefined || origin === env.APP_ORIGIN),
+      credentials: true,
+    }),
+  )
+  app.use(
+    '/uploads',
+    express.static(uploadsDir, { maxAge: '7d', index: false, fallthrough: false, dotfiles: 'deny', redirect: false }),
+  )
   app.use('/api/video/webhooks', express.raw({ type: 'application/json', limit: '1mb' }), videoWebhookRouter)
   app.use(express.json({ limit: '1mb' }))
   if (env.NODE_ENV !== 'test') app.use(morgan('tiny'))

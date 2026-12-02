@@ -1,0 +1,42 @@
+# Production-надстройка над корневым docker-compose.yml.
+#
+#   docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml up -d --build
+#
+# Что меняется относительно локального compose:
+#   • добавляется Caddy: 80/443 наружу, TLS Let's Encrypt, прокси на backend:4000;
+#   • наружу публикуется только Caddy. Backend остаётся на 127.0.0.1:4000
+#     (BACKEND_BIND=127.0.0.1 в .env), PostgreSQL и Redis слушают только loopback.
+services:
+  backend:
+    volumes:
+      # Вложения чата/решений лежат внутри контейнера; без тома пересборка образа
+      # стирает уже загруженные файлы.
+      - uploads:/app/uploads
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: itadis-caddy
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      # Домен API; без него Caddy не стартует и сертификат не выпускается.
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN (например api.itadis.kg)}
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+
+volumes:
+  caddy_data:
+  caddy_config:
+  uploads:

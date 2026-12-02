@@ -199,6 +199,7 @@ model User {
   createdHomework    Homework[]
   passwordResets     PasswordResetToken[]
   assignedLeads      Lead[]               @relation("LeadAssignee")
+  processedPayments  Payment[]            @relation("PaymentProcessor")
 
   @@index([role])
   @@index([deletedAt])
@@ -669,8 +670,9 @@ model Schedule {
 model VideoRoom {
   id          String     @id @default(uuid())
   scheduleId   String     @unique
-  provider    String     @default("livekit")
+  provider    String     @default("livedigital")
   roomName    String     @unique
+  providerRoomId String? @unique
   createdById String
   status      RoomStatus @default(CREATED)
   startedAt   DateTime?
@@ -686,7 +688,7 @@ model VideoRoom {
 model VideoRecording {
   id          String    @id @default(uuid())
   roomId      String
-  egressId    String    @unique
+  providerRecordId String    @unique
   status      String    @default("STARTING")
   url         String?
   startedById String
@@ -953,6 +955,39 @@ enum LeadSource {
   REFERRAL
   SOCIAL
   OTHER
+}
+
+enum PaymentStatus {
+  NEW
+  CONTACTED
+  PAID
+  CANCELED
+}
+
+/// Заявка на оплату тарифа с лендинга.
+/// Карточные данные сайт не принимает и не хранит: запись фиксирует выбранный
+/// тариф и контакт, а факт оплаты подтверждает менеджер в админ-панели.
+model Payment {
+  id            String        @id @default(uuid())
+  planSlug      String
+  planName      String
+  amount        Int
+  currency      String        @default("KGS")
+  status        PaymentStatus @default(NEW)
+  name          String
+  phone         String
+  email         String?
+  comment       String?
+  consentAt     DateTime?
+  processedById String?
+  processedAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  processedBy User? @relation("PaymentProcessor", fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([phone])
 }
 
 /// Заявка с публичного сайта или принятая менеджером по телефону.

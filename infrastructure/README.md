@@ -1,16 +1,22 @@
 # Infrastructure
 
-Каталог для конфигураций развёртывания ITadis. Сейчас здесь только описание целевой топологии и
-чек-лист: production-конфигурации будут добавлены на этапе 12 (подготовка к запуску). Локальная
-разработка уже полностью описана в корневом `docker-compose.yml`.
+Каталог для конфигураций развёртывания ITadis: production-надстройка над compose, конфиг Caddy
+(TLS, HTTPS-прокси на API) и пошаговый runbook. Локальная разработка описана в корневом
+`docker-compose.yml`.
+
+**Запуск на сервере:** [PROD-SETUP.md](./PROD-SETUP.md) — DNS, `.env`, файрвол, `up --build`,
+проверки и откат.
 
 ## Что уже есть
 
 | Файл | Назначение |
 | --- | --- |
-| `../docker-compose.yml` | PostgreSQL 16, Redis 7, backend для локальной разработки (видео — облако LiveDigital) |
+| `../docker-compose.yml` | PostgreSQL 16, Redis 7, backend для локальной разработки (видео — облако LiveDigital); БД и Redis слушают только `127.0.0.1` |
+| `docker-compose.prod.yml` | Production-надстройка: Caddy 80/443, backend только на loopback, том для вложений |
+| `caddy/Caddyfile` | TLS Let's Encrypt, HSTS и заголовки безопасности, прокси `/api`, `/uploads`, `/socket.io` на `backend:4000` |
+| `PROD-SETUP.md` | Runbook: DNS → `.env` → файрвол → передеплой → проверки |
 | `../backend/Dockerfile` | Сборка образа backend |
-| `../.env.example` | Переменные compose: порты, БД, LiveDigital |
+| `../.env.example` | Переменные compose: порты, БД, LiveDigital, `API_DOMAIN` |
 
 ## Целевая production-топология
 
@@ -40,11 +46,12 @@
         └────────────────────────────────────────┘
 ```
 
-## Что появится в этом каталоге на этапе 12
+## Что уже есть и что осталось
 
-- `nginx/itadis.conf` — TLS, статика admin/landing, прокси `/api` и `/socket.io` с корректными
-  заголовками `Upgrade`/`Connection`, `client_max_body_size`.
-- `docker-compose.prod.yml` — backend и nginx; PostgreSQL и Redis как внешние сервисы, видео — облако LiveDigital.
+Терминатор TLS и прокси API сделаны на Caddy (`caddy/Caddyfile` + `docker-compose.prod.yml`):
+nginx не нужен, сертификат Let's Encrypt выпускается и продлевается автоматически, WebSocket
+`/socket.io` проксируется с upgrade-заголовками. Осталось добавить:
+
 - `backup/postgres-backup.sh` — `pg_dump` по расписанию, ротация, проверка восстановления.
 - `monitoring/` — health-проверки (`/healthz`), сбор логов, алерты по 5xx и доступности БД.
 - `scripts/livedigital-webhook.ts` — идемпотентная регистрация вебхука LiveDigital на
@@ -72,7 +79,8 @@
 - [ ] HTTPS обязателен; HSTS; редирект с HTTP.
 - [ ] WebSocket `/socket.io` проксируется с upgrade-заголовками.
 - [ ] Rate limiting вынесен в Redis при нескольких репликах.
-- [ ] Порты PostgreSQL/Redis не доступны из интернета.
+- [x] Порты PostgreSQL/Redis не доступны из интернета: привязаны к `127.0.0.1` в `docker-compose.yml`, backend в продакшене — `BACKEND_BIND=127.0.0.1`.
+- [x] HTTPS-терминатор и заголовки безопасности — `infrastructure/caddy/Caddyfile`.
 - [ ] Логи без персональных данных и токенов.
 
 ### LiveDigital

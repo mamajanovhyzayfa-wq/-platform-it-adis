@@ -7,8 +7,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-itadis}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-itadis}
       POSTGRES_DB: ${POSTGRES_DB:-itadis}
+    # Только loopback: база не должна быть доступна из интернета.
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -21,21 +22,11 @@ services:
     image: redis:7-alpine
     container_name: itadis-redis
     restart: unless-stopped
+    # Только loopback: Redis не должен быть доступен из интернета.
     ports:
-      - '${REDIS_PORT:-6379}:6379'
+      - '127.0.0.1:${REDIS_PORT:-6379}:6379'
     volumes:
       - redis_data:/data
-
-  # LiveKit для разработки: ключи devkey / secret, без записи.
-  livekit:
-    image: livekit/livekit-server:latest
-    container_name: itadis-livekit
-    restart: unless-stopped
-    command: --dev --bind 0.0.0.0
-    ports:
-      - '${LIVEKIT_PORT:-7880}:7880'
-      - '${LIVEKIT_RTC_PORT:-7881}:7881'
-      - '${LIVEKIT_UDP_PORT:-7882}:7882/udp'
 
   backend:
     build:
@@ -54,11 +45,16 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET (openssl rand -base64 48)}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET (openssl rand -base64 48)}
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN to the https site address}
-      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      # LiveDigital — облачный сервис, отдельный контейнер не нужен.
+      LIVEDIGITAL_API_URL: ${LIVEDIGITAL_API_URL:-https://moodhood-api.livedigital.space/v1}
+      # Без токена и пространства API работает, а видео отвечает 503 (см. backend/src/config/env.ts).
+      LIVEDIGITAL_PERSONAL_TOKEN: ${LIVEDIGITAL_PERSONAL_TOKEN:-}
+      LIVEDIGITAL_SPACE_ID: ${LIVEDIGITAL_SPACE_ID:-}
+      LIVEDIGITAL_WEBHOOK_SECRET: ${LIVEDIGITAL_WEBHOOK_SECRET:-}
+    # BACKEND_BIND=127.0.0.1 на сервере: наружу API публикует только Caddy (TLS).
+    # 0.0.0.0 по умолчанию — чтобы мобильное приложение доставало API в локальной сети.
     ports:
-      - '${BACKEND_PORT:-4000}:4000'
+      - '${BACKEND_BIND:-0.0.0.0}:${BACKEND_PORT:-4000}:4000'
 
 volumes:
   postgres_data:

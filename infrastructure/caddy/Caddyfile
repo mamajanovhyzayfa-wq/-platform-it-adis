@@ -1,0 +1,40 @@
+# HTTPS-терминатор ITadis API.
+#
+# Адрес сайта берётся из API_DOMAIN (переменная окружения контейнера caddy).
+# Caddy сам получает сертификат Let's Encrypt по HTTP-01 и продлевает его,
+# поэтому DNS-запись A/AAAA для API_DOMAIN должна указывать на этот сервер,
+# а порты 80 и 443 должны быть открыты наружу.
+#
+# Без домена Caddy не сможет выпустить доверенный сертификат: самоподписанный
+# (tls internal) не примет ни браузер, ни Worker сайта.
+
+{$API_DOMAIN} {
+	encode zstd gzip
+
+	# Вложения чата и решений: бэкенд принимает до 20 МБ, здесь — запас на multipart.
+	request_body {
+		max_size 64MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+		# Вложения открываются в мобильном приложении и панели с другого origin.
+		Cross-Origin-Resource-Policy "cross-origin"
+		-Server
+	}
+
+	# REST API, файлы, Socket.IO и health-check — на backend (порт 4000, наружу не публикуется).
+	@backend path /api /api/* /uploads/* /socket.io/* /healthz
+	reverse_proxy @backend backend:4000
+
+	respond "Not Found" 404
+
+	log {
+		output stdout
+		format console
+	}
+}

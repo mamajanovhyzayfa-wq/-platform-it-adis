@@ -18,21 +18,12 @@ const baseSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().default('IT Adis <no-reply@itadis.local>'),
-  // Видеозанятия (LiveKit). Без этих переменных модуль возвращает 503 с понятным сообщением.
-  LIVEKIT_URL: z.string().url().optional(),
-  LIVEKIT_API_KEY: z.string().optional(),
-  LIVEKIT_API_SECRET: z.string().optional(),
-  LIVEKIT_EGRESS_URL: z.string().url().optional(),
-  // S3-совместимое хранилище для записей занятий (нужно только для записи).
-  RECORDING_S3_ACCESS_KEY: z.string().optional(),
-  RECORDING_S3_SECRET: z.string().optional(),
-  RECORDING_S3_BUCKET: z.string().optional(),
-  RECORDING_S3_REGION: z.string().optional(),
-  RECORDING_S3_ENDPOINT: z.string().url().optional(),
-  RECORDING_S3_FORCE_PATH_STYLE: z
-    .enum(['true', 'false'])
-    .optional()
-    .transform((value) => value === 'true'),
+  // Видеозанятия (LiveDigital). Без токена и пространства модуль отвечает 503.
+  LIVEDIGITAL_API_URL: z.string().url().default('https://moodhood-api.livedigital.space/v1'),
+  LIVEDIGITAL_PERSONAL_TOKEN: z.string().optional(),
+  LIVEDIGITAL_SPACE_ID: z.string().optional(),
+  // Секрет вебхука пространства: без него события провайдера не принимаются.
+  LIVEDIGITAL_WEBHOOK_SECRET: z.string().optional(),
   // AI-помощник: ключ только на сервере, клиент его не видит.
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_BASE_URL: z.string().url().default('https://api.openai.com/v1'),

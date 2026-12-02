@@ -1,4 +1,5 @@
 import type { Server as HttpServer } from 'node:http'
+import { Logger } from '@nestjs/common'
 import { Server } from 'socket.io'
 import { env } from './config/env.js'
 import { prisma } from './lib/prisma.js'
@@ -8,6 +9,8 @@ import { verifyAccessToken } from './lib/security.js'
  * Socket.IO для сообщений: клиент подключается с access-токеном,
  * вступает в комнату переписки только после проверки участия.
  */
+const logger = new Logger('Realtime')
+
 let io: Server | null = null
 
 export function initRealtime(server: HttpServer): Server {
@@ -34,7 +37,7 @@ export function initRealtime(server: HttpServer): Server {
   io.on('connection', (socket) => {
     const userId = socket.data.userId as string
     void socket.join(`user:${userId}`)
-    console.log(`[socket] подключён пользователь ${userId}`)
+    logger.debug(`Подключён пользователь ${userId}`)
 
     socket.on('conversation:join', async (conversationId: unknown) => {
       if (typeof conversationId !== 'string') return

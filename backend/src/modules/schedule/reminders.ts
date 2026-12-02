@@ -1,5 +1,8 @@
+import { Logger } from '@nestjs/common'
 import { prisma } from '../../lib/prisma.js'
 import { sendPushToUsers } from '../../lib/push.js'
+
+const logger = new Logger('Reminders')
 
 /**
  * Напоминания о начале занятия.
@@ -93,9 +96,9 @@ export function startLessonReminderLoop(intervalMs = 60_000): () => void {
     running = true
     try {
       const sent = await sendLessonReminders()
-      if (sent > 0) console.log(`[reminders] отправлено напоминаний: ${sent}`)
+      if (sent > 0) logger.log(`Отправлено напоминаний: ${sent}`)
     } catch (error) {
-      console.warn('[reminders] цикл напоминаний упал', error instanceof Error ? error.message : error)
+      logger.warn(`Цикл напоминаний упал: ${error instanceof Error ? error.message : String(error)}`)
     } finally {
       running = false
     }

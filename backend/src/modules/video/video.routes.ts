@@ -7,17 +7,18 @@ import { AppError, conflict, forbidden, notFound, unauthorized } from '../../lib
 import { requireAuth, requireRole } from '../../middleware/auth.js'
 import { validate } from '../../middleware/validate.js'
 import {
-  buildJoinToken,
+  buildJoinLink,
   createProviderRoom,
   deleteProviderRoom,
   isVideoConfigured,
-  livekitConfig,
-  recordingStorage,
+  livedigitalConfig,
+  recordDownloadUrl,
+  requireLivedigitalConfig,
   startRoomRecording,
   stopRoomRecording,
   verifyWebhook,
   type WebhookEvent,
-} from './livekit.js'
+} from './livedigital.js'
 
 export const videoRouter = Router()
 export const videoWebhookRouter = Router()
@@ -82,6 +83,21 @@ async function loadRoomAccess(roomId: string, auth: Auth) {
   throw forbidden('Нет доступа к этой комнате')
 }
 
+/**
+ * Комната могла быть создана до перехода на LiveDigital: тогда создаём её
+ * у провайдера по требованию и сохраняем идентификатор.
+ */
+async function ensureProviderRoomId(room: { id: string; roomName: string; providerRoomId: string | null }): Promise<string> {
+  if (room.providerRoomId) return room.providerRoomId
+
+  const providerRoom = await createProviderRoom(room.roomName)
+  await prisma.videoRoom.update({
+    where: { id: room.id },
+    data: { providerRoomId: providerRoom.id, provider: 'livedigital' },
+  })
+  return providerRoom.id
+}
+
 /** Закрывает открытое присутствие и накапливает длительность. */
 async function closeAttendance(scheduleId: string, userId: string) {
   const attendance = await prisma.attendance.findUnique({
@@ -98,7 +114,8 @@ async function closeAttendance(scheduleId: string, userId: string) {
 }
 
 videoRouter.get('/status', requireAuth, (_req, res) => {
-  res.json({ enabled: isVideoConfigured(), recording: recordingStorage() !== null })
+  const enabled = isVideoConfigured()
+  res.json({ enabled, recording: enabled, provider: 'livedigital' })
 })
 
 /** Комната создаётся преподавателем; запись в БД появляется только после ответа провайдера. */
@@ -111,26 +128,27 @@ videoRouter.post('/rooms', requireAuth, requireRole('TEACHER', 'ADMIN'), validat
     return
   }
 
-  const config = livekitConfig()
-  if (!config) {
-    throw new AppError(
-      503,
-      'VIDEO_NOT_CONFIGURED',
-      'Видеозанятия не настроены: задайте LIVEKIT_URL, LIVEKIT_API_KEY и LIVEKIT_API_SECRET на сервере',
-    )
-  }
-
+  requireLivedigitalConfig()
   const roomName = `itadis-${schedule.id.slice(0, 8)}-${Date.now().toString(36)}`
-  await createProviderRoom(roomName)
+  const providerRoom = await createProviderRoom(roomName)
 
   const room = await prisma.videoRoom.create({
-    data: { scheduleId: schedule.id, roomName, createdById: auth.userId, provider: 'livekit' },
+    data: {
+      scheduleId: schedule.id,
+      roomName,
+      providerRoomId: providerRoom.id,
+      createdById: auth.userId,
+      provider: 'livedigital',
+    },
   })
 
   res.status(201).json({ id: room.id, roomName: room.roomName, status: room.status })
 })
 
-/** Подключение: сервер проверяет доступ, окно времени и выдаёт короткоживущий токен. */
+/**
+ * Подключение: сервер проверяет доступ и окно времени, создаёт участника в
+ * LiveDigital и возвращает одноразовую ссылку на комнату.
+ */
 videoRouter.post('/rooms/join', requireAuth, validate(scheduleIdSchema), async (req, res) => {
   const auth = req.auth!
   const schedule = await loadScheduleAccess(req.body.scheduleId, auth)
@@ -139,14 +157,8 @@ videoRouter.post('/rooms/join', requireAuth, validate(scheduleIdSchema), async (
   if (!room) throw notFound('Комната ещё не создана преподавателем')
   if (room.status === 'ENDED') throw conflict('Занятие завершено')
 
-  const config = livekitConfig()
-  if (!config) {
-    throw new AppError(
-      503,
-      'VIDEO_NOT_CONFIGURED',
-      'Видеозанятия не настроены: задайте LIVEKIT_URL, LIVEKIT_API_KEY и LIVEKIT_API_SECRET на сервере',
-    )
-  }
+  requireLivedigitalConfig()
+  const providerRoomId = await ensureProviderRoomId(room)
 
   const isModerator = auth.role !== 'STUDENT'
   if (!isModerator) {
@@ -190,24 +202,18 @@ videoRouter.post('/rooms/join', requireAuth, validate(scheduleIdSchema), async (
     }
   })
 
-  const { token, expiresAt } = buildJoinToken(
-    {
-      identity: auth.userId,
-      name: `${user.firstName} ${user.lastName}`,
-      roomName: room.roomName,
-      canPublish: true,
-      roomAdmin: isModerator,
-    },
-    config,
-  )
+  const { url, expiresAt } = await buildJoinLink({
+    roomId: providerRoomId,
+    userId: auth.userId,
+    name: `${user.firstName} ${user.lastName}`,
+    isModerator,
+  })
 
   res.json({
     roomId: room.id,
     roomName: room.roomName,
-    url: config.url,
-    token,
+    joinUrl: url,
     expiresAt,
-    canPublish: true,
     isModerator,
     schedule: {
       id: schedule.id,
@@ -238,14 +244,16 @@ videoRouter.post('/rooms/:id/end', requireAuth, requireRole('TEACHER', 'ADMIN'),
 
   const recordings = await prisma.videoRecording.findMany({
     where: { roomId: room.id, url: null },
-    select: { id: true, egressId: true },
+    select: { id: true, providerRecordId: true },
   })
-  for (const recording of recordings) {
-    try {
-      await stopRoomRecording(recording.egressId)
-      await prisma.videoRecording.update({ where: { id: recording.id }, data: { status: 'STOPPING' } })
-    } catch (error) {
-      console.warn('[video] не удалось остановить запись', recording.egressId, error)
+  if (room.providerRoomId) {
+    for (const recording of recordings) {
+      try {
+        await stopRoomRecording(room.providerRoomId)
+        await prisma.videoRecording.update({ where: { id: recording.id }, data: { status: 'STOPPING' } })
+      } catch (error) {
+        console.warn('[video] не удалось остановить запись', recording.providerRecordId, error)
+      }
     }
   }
 
@@ -260,10 +268,12 @@ videoRouter.post('/rooms/:id/end', requireAuth, requireRole('TEACHER', 'ADMIN'),
   await prisma.videoRoom.update({ where: { id: room.id }, data: { status: 'ENDED', endedAt: new Date() } })
   await prisma.schedule.update({ where: { id: room.scheduleId }, data: { status: 'COMPLETED' } })
 
-  try {
-    await deleteProviderRoom(room.roomName)
-  } catch (error) {
-    console.warn('[video] не удалось удалить комнату у провайдера', room.roomName, error)
+  if (room.providerRoomId) {
+    try {
+      await deleteProviderRoom(room.providerRoomId)
+    } catch (error) {
+      console.warn('[video] не удалось удалить комнату у провайдера', room.providerRoomId, error)
+    }
   }
 
   res.json({ ok: true })
@@ -272,6 +282,7 @@ videoRouter.post('/rooms/:id/end', requireAuth, requireRole('TEACHER', 'ADMIN'),
 videoRouter.post('/rooms/:id/recording/start', requireAuth, requireRole('TEACHER', 'ADMIN'), async (req, res) => {
   const room = await loadRoomAccess(String(req.params.id), req.auth!)
   if (room.status === 'ENDED') throw conflict('Занятие завершено')
+  const providerRoomId = await ensureProviderRoomId(room)
 
   const active = await prisma.videoRecording.findFirst({
     where: { roomId: room.id, url: null },
@@ -279,9 +290,14 @@ videoRouter.post('/rooms/:id/recording/start', requireAuth, requireRole('TEACHER
   })
   if (active) throw conflict('Запись уже идёт')
 
-  const egressId = await startRoomRecording(room.roomName)
+  const providerRecordId = await startRoomRecording(providerRoomId)
   const recording = await prisma.videoRecording.create({
-    data: { roomId: room.id, egressId, startedById: req.auth!.userId, status: 'ACTIVE' },
+    data: {
+      roomId: room.id,
+      providerRecordId,
+      startedById: req.auth!.userId,
+      status: 'ACTIVE',
+    },
   })
 
   res.status(201).json({ id: recording.id, status: recording.status, startedAt: recording.startedAt })
@@ -294,8 +310,9 @@ videoRouter.post('/rooms/:id/recording/stop', requireAuth, requireRole('TEACHER'
   })
   if (!recording) throw notFound('Запись не найдена')
   if (recording.url) throw conflict('Запись уже завершена')
+  const providerRoomId = await ensureProviderRoomId(room)
 
-  await stopRoomRecording(recording.egressId)
+  await stopRoomRecording(providerRoomId)
   const updated = await prisma.videoRecording.update({
     where: { id: recording.id },
     data: { status: 'STOPPING' },
@@ -350,35 +367,45 @@ videoRouter.get('/recordings', requireAuth, async (req, res) => {
     take: 100,
   })
 
-  res.json({
-    items: items.map((item) => ({
-      id: item.id,
-      status: item.status,
-      url: item.url,
-      startedAt: item.startedAt,
-      endedAt: item.endedAt,
-      schedule: {
-        id: item.room.schedule.id,
-        title: item.room.schedule.title,
-        startsAt: item.room.schedule.startsAt,
-        course: item.room.schedule.course,
-      },
-    })),
-  })
+  const resolved = await Promise.all(
+    items.map(async (item) => {
+      // Ссылка LiveDigital живёт 24 часа, поэтому берём её при каждом запросе.
+      const url =
+        item.status === 'COMPLETED' && item.room.providerRoomId
+          ? (await recordDownloadUrl(item.room.providerRoomId, item.providerRecordId)) ?? item.url
+          : item.url
+
+      return {
+        id: item.id,
+        status: item.status,
+        url,
+        startedAt: item.startedAt,
+        endedAt: item.endedAt,
+        schedule: {
+          id: item.room.schedule.id,
+          title: item.room.schedule.title,
+          startsAt: item.room.schedule.startsAt,
+          course: item.room.schedule.course,
+        },
+      }
+    }),
+  )
+
+  res.json({ items: resolved })
 })
 
-/** Обработка событий LiveKit: присутствие и готовые записи фиксируются на сервере. */
+/** События LiveDigital: звонок и облачная запись фиксируются на сервере. */
 async function handleWebhook(event: WebhookEvent): Promise<void> {
-  const roomName = event.room?.name
-  if (!roomName) return
+  const providerRoomId = event.roomId
+  if (!providerRoomId) return
 
   const room = await prisma.videoRoom.findUnique({
-    where: { roomName },
-    select: { id: true, scheduleId: true, status: true },
+    where: { providerRoomId },
+    select: { id: true, scheduleId: true, status: true, createdById: true },
   })
   if (!room) return
 
-  if (event.event === 'room_started') {
+  if (event.eventName === 'call_started') {
     if (room.status !== 'LIVE') {
       await prisma.videoRoom.update({
         where: { id: room.id },
@@ -388,7 +415,7 @@ async function handleWebhook(event: WebhookEvent): Promise<void> {
     return
   }
 
-  if (event.event === 'room_finished') {
+  if (event.eventName === 'call_finished') {
     const openAttendance = await prisma.attendance.findMany({
       where: { scheduleId: room.scheduleId, leftAt: null },
       select: { userId: true },
@@ -401,66 +428,69 @@ async function handleWebhook(event: WebhookEvent): Promise<void> {
     return
   }
 
-  const identity = event.participant?.identity
-  if (identity && (event.event === 'participant_joined' || event.event === 'participant_left')) {
-    const user = await prisma.user.findUnique({ where: { id: identity }, select: { id: true } })
-    if (!user) return
+  if (!event.recordId) return
 
-    if (event.event === 'participant_joined') {
-      await prisma.attendance.upsert({
-        where: { scheduleId_userId: { scheduleId: room.scheduleId, userId: user.id } },
-        create: { scheduleId: room.scheduleId, userId: user.id, joinedAt: new Date() },
-        update: { joinedAt: new Date(), leftAt: null },
+  if (event.eventName === 'record_started') {
+    // Запись могли запустить и из интерфейса LiveDigital — тогда строки ещё нет.
+    const existing = await prisma.videoRecording.findUnique({ where: { providerRecordId: event.recordId } })
+    if (!existing) {
+      await prisma.videoRecording.create({
+        data: {
+          roomId: room.id,
+          providerRecordId: event.recordId,
+          startedById: room.createdById,
+          status: 'ACTIVE',
+        },
       })
-    } else {
-      await closeAttendance(room.scheduleId, user.id)
     }
     return
   }
 
-  const egressId = event.egressInfo?.egressId
-  if (!egressId) return
+  const statusByEvent: Record<string, string> = {
+    record_finished: 'COMPLETED',
+    record_aborted: 'ABORTED',
+    record_failed: 'FAILED',
+  }
+  const status = statusByEvent[event.eventName]
+  if (!status) return
 
-  const recording = await prisma.videoRecording.findUnique({ where: { egressId } })
+  const recording = await prisma.videoRecording.findUnique({ where: { providerRecordId: event.recordId } })
   if (!recording) return
 
-  if (event.event === 'egress_ended') {
-    const status = event.egressInfo?.status ?? 'EGRESS_COMPLETE'
-    const url =
-      event.egressInfo?.file?.location ??
-      event.egressInfo?.fileResults?.find((file) => file.location)?.location ??
-      null
-    await prisma.videoRecording.update({
-      where: { id: recording.id },
-      data: {
-        url,
-        status: status === 'EGRESS_COMPLETE' ? 'COMPLETED' : status === 'EGRESS_FAILED' ? 'FAILED' : status,
-        endedAt: new Date(),
-      },
-    })
-    return
-  }
-
-  if (event.event === 'egress_updated' && event.egressInfo?.status) {
-    await prisma.videoRecording.update({
-      where: { id: recording.id },
-      data: { status: event.egressInfo.status },
-    })
-  }
+  await prisma.videoRecording.update({
+    where: { id: recording.id },
+    data: {
+      status,
+      ...(status === 'COMPLETED' ? { endedAt: new Date() } : {}),
+    },
+  })
 }
 
-videoWebhookRouter.post('/livekit', async (req, res) => {
-  const config = livekitConfig()
+videoWebhookRouter.post('/livedigital', async (req, res) => {
+  const config = livedigitalConfig()
   if (!config) {
     res.status(503).json({ error: { code: 'VIDEO_NOT_CONFIGURED', message: 'Видеозанятия не настроены' } })
     return
   }
+  if (!config.webhookSecret) {
+    res.status(503).json({
+      error: { code: 'WEBHOOK_NOT_CONFIGURED', message: 'Не задан LIVEDIGITAL_WEBHOOK_SECRET' },
+    })
+    return
+  }
 
   const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body ?? {}))
+  let payload: unknown
+  try {
+    payload = JSON.parse(rawBody.toString('utf8'))
+  } catch {
+    res.status(400).json({ error: { code: 'INVALID_WEBHOOK', message: 'Тело вебхука не является JSON' } })
+    return
+  }
 
   let event: WebhookEvent
   try {
-    event = verifyWebhook(rawBody, req.headers.authorization, config)
+    event = verifyWebhook(payload, config.webhookSecret)
   } catch (error) {
     const status = error instanceof AppError ? error.status : 400
     res.status(status).json({
