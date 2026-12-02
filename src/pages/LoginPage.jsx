@@ -1,16 +1,36 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { login } from '../api.js'
+import { saveSession } from '../session.js'
 import { roles } from '../data.js'
 import { Brand, Icon } from '../components/ui.jsx'
 
-/**
- * Заглушка входа в кабинет: показывает выбранную роль и объясняет, где проходит
- * настоящая авторизация (мобильное приложение и админ-панель).
- */
+/** Вход в кабинет: POST /api/auth/login, токены сохраняются в сессии браузера. */
 export function LoginPage() {
   const [params] = useSearchParams()
   const role = roles.find((item) => item.slug === params.get('role'))
-  const [notice, setNotice] = useState(false)
+  const navigate = useNavigate()
+
+  const [identifier, setIdentifier] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+
+  async function onSubmit(event) {
+    event.preventDefault()
+    if (pending) return
+
+    setError('')
+    setPending(true)
+    try {
+      const result = await login({ identifier, password })
+      saveSession({ user: result.user, ...result.tokens })
+      navigate('/account', { replace: true })
+    } catch (err) {
+      setError(err.message)
+      setPending(false)
+    }
+  }
 
   return (
     <main id="main" className="login-page">
@@ -30,32 +50,51 @@ export function LoginPage() {
             )}
           </div>
 
-          <form
-            className="form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              setNotice(true)
-            }}
-          >
+          <form className="form" onSubmit={onSubmit} noValidate>
             <label className="field">
               <span>Email или телефон</span>
-              <input placeholder="name@example.com" autoComplete="username" required />
+              <input
+                name="identifier"
+                value={identifier}
+                onChange={(event) => setIdentifier(event.target.value)}
+                placeholder="name@example.com"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck="false"
+                required
+                disabled={pending}
+              />
             </label>
+
             <label className="field">
               <span>Пароль</span>
-              <input type="password" placeholder="••••••••" autoComplete="current-password" required />
+              <input
+                name="password"
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="••••••••"
+                autoComplete="current-password"
+                required
+                disabled={pending}
+              />
             </label>
-            <button type="submit" className="button">
-              Войти
+
+            {error ? (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+
+            <button type="submit" className="button" disabled={pending}>
+              {pending ? 'Входим…' : 'Войти'}
             </button>
           </form>
 
-          {notice ? (
-            <p className="login-notice" role="status">
-              Это демонстрационная заглушка: реальный вход выполняется в мобильном приложении ITadis и в
-              административной панели. API авторизации уже работает — подключение формы выполним на следующем этапе.
-            </p>
-          ) : null}
+          <p className="muted">
+            Нет аккаунта? Оставьте заявку через кнопку «Подать заявку» — менеджер подключит кабинет и пришлёт
+            данные для входа.
+          </p>
 
           <div className="login-links">
             <Link to="/#roles">← Все роли</Link>

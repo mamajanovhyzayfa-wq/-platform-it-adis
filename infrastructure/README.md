@@ -8,9 +8,9 @@
 
 | Файл | Назначение |
 | --- | --- |
-| `../docker-compose.yml` | PostgreSQL 16, Redis 7, LiveKit (`--dev`), backend для локальной разработки |
+| `../docker-compose.yml` | PostgreSQL 16, Redis 7, backend для локальной разработки (видео — облако LiveDigital) |
 | `../backend/Dockerfile` | Сборка образа backend |
-| `../.env.example` | Переменные compose: порты, БД, ключи LiveKit |
+| `../.env.example` | Переменные compose: порты, БД, LiveDigital |
 
 ## Целевая production-топология
 
@@ -35,8 +35,8 @@
         └───────────────┘   └────────────────┘
                     │
         ┌───────────▼────────────────────────────┐
-        │ LiveKit (SFU) + Egress                 │
-        │ S3-совместимое хранилище записей       │
+        │ LiveDigital (облако)                   │
+        │ комнаты, WebRTC, облачная запись       │
         └────────────────────────────────────────┘
 ```
 
@@ -44,11 +44,11 @@
 
 - `nginx/itadis.conf` — TLS, статика admin/landing, прокси `/api` и `/socket.io` с корректными
   заголовками `Upgrade`/`Connection`, `client_max_body_size`.
-- `docker-compose.prod.yml` — backend, nginx, LiveKit, Egress; PostgreSQL и Redis как внешние сервисы.
+- `docker-compose.prod.yml` — backend и nginx; PostgreSQL и Redis как внешние сервисы, видео — облако LiveDigital.
 - `backup/postgres-backup.sh` — `pg_dump` по расписанию, ротация, проверка восстановления.
 - `monitoring/` — health-проверки (`/healthz`), сбор логов, алерты по 5xx и доступности БД.
-- `livekit/livekit.yaml` — production-конфигурация: ключи из секретов, TURN, лимиты, webhooks на
-  `https://api.itadis.kg/api/video/webhooks/livekit`.
+- `scripts/livedigital-webhook.ts` — идемпотентная регистрация вебхука LiveDigital на
+  `https://api.itadis.kg/api/video/webhooks/livedigital`.
 - `scripts/bootstrap-admin.ts` — создание первого администратора без демо-данных.
 
 ## Чек-лист перед публикацией
@@ -56,14 +56,15 @@
 ### Секреты
 
 - [ ] `JWT_ACCESS_SECRET` и `JWT_REFRESH_SECRET` — случайные, ≥ 32 символов, разные, не из примеров.
-- [ ] Ключи LiveKit, S3, SMTP — только в секретах окружения, не в git и не в мобильном бандле.
+- [ ] Персональный токен LiveDigital, секрет вебхука и SMTP — только в секретах окружения, не в git
+  и не в мобильном бандле.
 - [ ] `APP_ORIGIN` — точный origin админ-панели.
 - [ ] Демо-аккаунты из seed отсутствуют в production.
 
 ### База данных
 
 - [ ] Управляемый PostgreSQL с ежедневными бэкапами и проверкой восстановления.
-- [ ] Миграции применяются `prisma migrate deploy` в CI/при деплое, каталог `prisma/migrations` в git.
+- [ ] Схема обновляется автоматически: `prisma migrate deploy` выполняется в entrypoint контейнера backend до старта API (`backend/docker-entrypoint.sh`), каталог `prisma/migrations` в git.
 - [ ] Пул соединений рассчитан на число реплик backend.
 
 ### Сеть и безопасность
@@ -74,12 +75,13 @@
 - [ ] Порты PostgreSQL/Redis не доступны из интернета.
 - [ ] Логи без персональных данных и токенов.
 
-### LiveKit
+### LiveDigital
 
-- [ ] `LIVEKIT_URL` указывает на `wss://` production-сервер.
-- [ ] Webhooks подписаны и доступны по HTTPS; секрет совпадает с backend.
-- [ ] Egress и S3 настроены, записи доступны только через авторизованные маршруты.
-- [ ] TURN/UDP-порты открыты для мобильных сетей.
+- [ ] `LIVEDIGITAL_PERSONAL_TOKEN` и `LIVEDIGITAL_SPACE_ID` заданы в secrets продакшена.
+- [ ] Вебхук пространства указывает на `https://api.itadis.kg/api/video/webhooks/livedigital`,
+  `LIVEDIGITAL_WEBHOOK_SECRET` совпадает с секретом в кабинете.
+- [ ] Облачная запись включена в тарифе; записи доступны только через авторизованные маршруты.
+- [ ] Персональный токен не попадает в клиентские сборки и логи.
 
 ### Мобильные сборки
 

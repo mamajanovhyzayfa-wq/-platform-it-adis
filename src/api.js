@@ -3,7 +3,8 @@
  *
  * Базовый адрес берётся из VITE_API_URL (например, https://api.itadis.kg/api);
  * по умолчанию — тот же origin, /api. Запросы идут с таймаутом, чтобы форма
- * не висела вечно, и без куки: лендингу сессия не нужна.
+ * не висела вечно. Куки не используются: сессия лендинга — Bearer-токены,
+ * которые клиент передаёт явно.
  */
 
 const BASE = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/+$/, '')
@@ -37,16 +38,29 @@ function parseJson(text) {
   }
 }
 
-async function request(path, { method = 'GET', body, timeout = TIMEOUT_MS } = {}) {
+async function request(
+  path,
+  {
+    method = 'GET',
+    body,
+    token,
+    timeout = TIMEOUT_MS,
+    fallback = 'Сервер не принял запрос. Попробуйте ещё раз.',
+    rateLimit = 'Слишком много запросов с этого адреса. Подождите и попробуйте снова.',
+  } = {},
+) {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), timeout)
+
+  const headers = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (token) headers.Authorization = `Bearer ${token}`
 
   try {
     const response = await fetch(`${BASE}${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'omit',
       signal: controller.signal,
     })
 
@@ -54,11 +68,7 @@ async function request(path, { method = 'GET', body, timeout = TIMEOUT_MS } = {}
     const data = text ? parseJson(text) : null
 
     if (!response.ok) {
-      const message =
-        data?.error?.message ??
-        (response.status === 429
-          ? 'Слишком много заявок с этого адреса. Попробуйте позже.'
-          : 'Сервер не принял заявку. Попробуйте ещё раз.')
+      const message = data?.error?.message ?? (response.status === 429 ? rateLimit : fallback)
       throw new ApiError(message, response.status)
     }
 
@@ -86,5 +96,60 @@ export function submitLead({ name, phone, email, audience, message }) {
       message: message?.trim() ? message.trim() : undefined,
       consent: true,
     },
+    fallback: 'Сервер не принял заявку. Попробуйте ещё раз.',
+    rateLimit: 'Слишком много заявок с этого адреса. Попробуйте позже.',
+  })
+}
+
+/** Заявка на оплату тарифа: POST /payments (лимит 5 за 10 минут). */
+export function submitPayment({ plan, name, phone, email, comment }) {
+  return request('/payments', {
+    method: 'POST',
+    body: {
+      plan,
+      name: name.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      comment: comment?.trim() ? comment.trim() : undefined,
+      consent: true,
+    },
+    fallback: 'Сервер не принял заявку на оплату. Попробуйте ещё раз.',
+    rateLimit: 'Слишком много заявок с этого адреса. Попробуйте позже.',
+  })
+}
+
+/** Вход: POST /auth/login (лимит 20 попыток за 15 минут с одного IP). */
+export function login({ identifier, password }) {
+  return request('/auth/login', {
+    method: 'POST',
+    body: { identifier: identifier.trim(), password },
+    fallback: 'Не удалось войти. Попробуйте ещё раз.',
+    rateLimit: 'Слишком много попыток входа. Подождите 15 минут и попробуйте снова.',
+  })
+}
+
+/** Профиль текущего пользователя: GET /users/me. */
+export function fetchProfile(token) {
+  return request('/users/me', {
+    token,
+    fallback: 'Не удалось загрузить данные кабинета.',
+  })
+}
+
+/** Обновление access-токена: POST /auth/refresh (refresh-токен ротируется). */
+export function refreshTokens(refreshToken) {
+  return request('/auth/refresh', {
+    method: 'POST',
+    body: { refreshToken },
+    fallback: 'Сессия истекла, войдите заново.',
+  })
+}
+
+/** Завершение сессии на сервере: POST /auth/logout. */
+export function logout(refreshToken) {
+  return request('/auth/logout', {
+    method: 'POST',
+    body: { refreshToken },
+    fallback: 'Не удалось завершить сессию на сервере.',
   })
 }

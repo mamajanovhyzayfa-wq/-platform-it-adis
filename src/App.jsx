@@ -7,6 +7,7 @@ import { Brand } from './components/ui.jsx'
 import { Home } from './pages/Home.jsx'
 import { RolePage } from './pages/RolePage.jsx'
 import { LoginPage } from './pages/LoginPage.jsx'
+import { AccountPage } from './pages/AccountPage.jsx'
 import { NotFound } from './pages/NotFound.jsx'
 
 const STORAGE_KEY = 'itadis-theme'
@@ -92,6 +93,7 @@ export default function App() {
         <Route path="/" element={<Home onSelectPlan={setPayPlan} />} />
         <Route path="/roles/:slug" element={<RolePage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
 

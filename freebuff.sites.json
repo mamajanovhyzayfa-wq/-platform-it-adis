@@ -5,7 +5,7 @@
     {
       "name": "worker.js",
       "type": "esm",
-      "path": "./freebuff-sites-build/worker.js"
+      "path": "./sites/worker.js"
     }
   ],
   "assetsDirectory": "./dist",
