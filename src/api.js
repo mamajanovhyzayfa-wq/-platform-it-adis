@@ -2,12 +2,18 @@
  * Клиент публичного API для лендинга.
  *
  * Базовый адрес берётся из VITE_API_URL (например, https://api.itadis.kg/api);
- * по умолчанию — тот же origin, /api. Запросы идут с таймаутом, чтобы форма
- * не висела вечно. Куки не используются: сессия лендинга — Bearer-токены,
- * которые клиент передаёт явно.
+ * по умолчанию — тот же origin, /api. Если собственный адрес не отвечает
+ * (Caddy ещё не поднят, нет TLS, домен не резолвится), запрос повторяется на
+ * тот же origin /api: тогда вход и заявки держит воркер-прокси сайта.
+ * Сработавший адрес запоминается, чтобы не платить двойной попыткой каждый раз.
+ * Запросы идут с таймаутом, чтобы форма не висела вечно. Куки не используются:
+ * сессия лендинга — Bearer-токены, которые клиент передаёт явно.
  */
 
-const BASE = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/+$/, '')
+const CONFIGURED_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+const SAME_ORIGIN_BASE = '/api'
+
+let activeBase = CONFIGURED_BASE || SAME_ORIGIN_BASE
 
 const TIMEOUT_MS = 15000
 
@@ -38,62 +44,90 @@ async function request(
     rateLimit = 'Слишком много запросов с этого адреса. Подождите и попробуйте снова.',
   } = {},
 ) {
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), timeout)
-
   const headers = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
 
-  const url = `${BASE}${path}`
-  console.info(`[api] → ${method} ${url}`)
+  // Порядок попыток: текущий адрес API, затем тот же origin /api.
+  // На второй адрес переходим только если первый не дал ответа API вообще
+  // (сеть, TLS, таймаут) или ответил не JSON: логическая ошибка API (401, 422)
+  // окончательна и повтор не делается.
+  const candidates = activeBase === SAME_ORIGIN_BASE ? [activeBase] : [activeBase, SAME_ORIGIN_BASE]
+  let lastError = null
 
-  try {
-    const response = await fetch(url, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal,
-    })
+  for (let index = 0; index < candidates.length; index += 1) {
+    const base = candidates[index]
+    const isLast = index === candidates.length - 1
+    const url = `${base}${path}`
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), timeout)
 
-    const text = await response.text()
-    const data = text ? parseJson(text) : null
-    const contentType = response.headers.get('content-type') ?? ''
+    console.info(`[api] → ${method} ${url}`)
 
-    if (!response.ok) {
+    try {
+      const response = await fetch(url, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+      })
+
+      const text = await response.text()
+      const data = text ? parseJson(text) : null
+      const contentType = response.headers.get('content-type') ?? ''
+
       // Статический хостинг без прокси отвечает 405 или HTML: запрос не дошёл до API.
-      // Отдельная ветка нужна, чтобы в консоли была причина, а не только «не принято».
       if (!contentType.includes('application/json')) {
         console.error(
           `[api] ← ${response.status} ${response.statusText || ''} ${url}: ответ не JSON (${contentType || 'без content-type'}).`,
-          `Похоже, запрос не дошёл до backend по адресу ${BASE}: проверьте VITE_API_URL в .env.production сборки.`,
         )
+        if (!isLast) {
+          console.warn(`[api] ${base} не отвечает как API — повторяю на ${candidates[index + 1]}.`)
+          activeBase = candidates[index + 1]
+          lastError = new ApiError(
+            `Сервер ответил ${response.status} вместо JSON. Запрос не дошёл до API.`,
+            response.status,
+          )
+          continue
+        }
         throw new ApiError(
           `Сервер ответил ${response.status} вместо JSON. Запрос не дошёл до API — проверьте адрес API в сборке (VITE_API_URL).`,
           response.status,
         )
       }
 
-      console.error(`[api] ← ${response.status} ${url}:`, data ?? text.slice(0, 300))
-      const message = data?.error?.message ?? (response.status === 429 ? rateLimit : fallback)
-      throw new ApiError(message, response.status)
-    }
+      if (!response.ok) {
+        console.error(`[api] ← ${response.status} ${url}:`, data ?? text.slice(0, 300))
+        const message = data?.error?.message ?? (response.status === 429 ? rateLimit : fallback)
+        throw new ApiError(message, response.status)
+      }
 
-    console.info(`[api] ← ${response.status} ${url}`)
-    return data
-  } catch (error) {
-    if (error instanceof ApiError) throw error
-    if (error?.name === 'AbortError') {
-      console.error(`[api] ← таймаут (${TIMEOUT_MS} мс) ${url}`)
-      throw new ApiError('Сервер не ответил за 15 секунд. Проверьте соединение и попробуйте снова.')
+      console.info(`[api] ← ${response.status} ${url}`)
+      activeBase = base
+      return data
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+
+      if (error?.name === 'AbortError') {
+        console.error(`[api] ← таймаут (${TIMEOUT_MS} мс) ${url}`)
+        lastError = new ApiError(
+          'Сервер не ответил за 15 секунд. Проверьте соединение и попробуйте снова.',
+        )
+      } else {
+        console.error(`[api] ← сетевая ошибка ${url}:`, error)
+        lastError = new ApiError(
+          `Не удалось связаться с сервером (${base}). Проверьте соединение и попробуйте снова.`,
+        )
+      }
+
+      if (isLast) throw lastError
+      console.warn(`[api] ${base} недоступен — повторяю на ${candidates[index + 1]}.`)
+    } finally {
+      window.clearTimeout(timer)
     }
-    console.error(`[api] ← сетевая ошибка ${url}:`, error)
-    throw new ApiError(
-      `Не удалось связаться с сервером (${BASE}). Проверьте соединение и попробуйте снова.`,
-    )
-  } finally {
-    window.clearTimeout(timer)
   }
+
+  throw lastError ?? new ApiError('Не удалось связаться с сервером. Попробуйте ещё раз.')
 }
 
 /**
