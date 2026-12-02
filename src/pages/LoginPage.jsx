@@ -126,7 +126,6 @@ export function LoginPage() {
 
           <div className="login-links">
             <Link to="/#roles">← Все роли</Link>
-            <Link to="/#pricing">Тарифы</Link>
           </div>
         </div>
       </div>

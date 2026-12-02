@@ -4,7 +4,6 @@ import { Brand, Icon } from './ui.jsx'
 const navItems = [
   { href: '/#roles', label: 'Роли' },
   { href: '/#features', label: 'Возможности' },
-  { href: '/#pricing', label: 'Тарифы' },
   { href: '/#coins', label: 'IT Coins' },
   { href: '/#stack', label: 'Технологии' },
 ]

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { Header } from './components/Header.jsx'
 import { ApplicationModal } from './components/ApplicationModal.jsx'
-import { PaymentModal } from './components/PaymentModal.jsx'
 import { Brand } from './components/ui.jsx'
 import { Home } from './pages/Home.jsx'
 import { RolePage } from './pages/RolePage.jsx'
@@ -49,7 +48,6 @@ export default function App() {
   const [mode, setMode] = useState(readMode)
   const [systemDark, setSystemDark] = useState(prefersDark)
   const [applyOpen, setApplyOpen] = useState(false)
-  const [payPlan, setPayPlan] = useState(null)
 
   useEffect(() => {
     const root = document.documentElement
@@ -90,7 +88,7 @@ export default function App() {
       />
 
       <Routes>
-        <Route path="/" element={<Home onSelectPlan={setPayPlan} />} />
+        <Route path="/" element={<Home />} />
         <Route path="/roles/:slug" element={<RolePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/account" element={<AccountPage />} />
@@ -107,7 +105,6 @@ export default function App() {
       </footer>
 
       <ApplicationModal open={applyOpen} onClose={() => setApplyOpen(false)} />
-      <PaymentModal plan={payPlan} onClose={() => setPayPlan(null)} />
     </>
   )
 }

@@ -646,7 +646,7 @@ a {
 }
 
 /* ============================================================
-   Коммерческий лендинг: кнопки, роли, тарифы, модалки, страницы
+   Коммерческий лендинг: кнопки, роли, модалки, страницы
    ============================================================ */
 
 /* Кнопки */
@@ -749,123 +749,6 @@ a {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--brand);
-}
-
-/* Тарифы */
-
-.section-head-center {
-  margin-left: auto;
-  margin-right: auto;
-  text-align: center;
-}
-
-.pricing-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  align-items: stretch;
-}
-
-.pricing-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 30px 26px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
-}
-
-.pricing-card:hover {
-  transform: translateY(-3px);
-  border-color: var(--border-strong);
-}
-
-.pricing-card-popular {
-  border-color: var(--brand);
-  box-shadow: var(--shadow-lg);
-  transform: translateY(-8px);
-}
-
-.pricing-card-popular:hover {
-  transform: translateY(-11px);
-}
-
-.pricing-badge {
-  position: absolute;
-  top: -12px;
-  right: 22px;
-  padding: 6px 12px;
-  border-radius: var(--radius-full);
-  background: var(--accent);
-  color: #10240a;
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.pricing-head h3 {
-  font-size: 19px;
-}
-
-.pricing-head p {
-  margin-top: 6px;
-  color: var(--text-muted);
-  font-size: 14.5px;
-}
-
-.pricing-price {
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-}
-
-.pricing-price span {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--text-muted);
-}
-
-.pricing-features {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14.5px;
-  color: var(--text-muted);
-}
-
-.pricing-features li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.pricing-check {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  margin-top: 2px;
-  color: var(--accent-deep);
-}
-
-.pricing-card .button {
-  margin-top: auto;
-}
-
-.pricing-note {
-  max-width: 62ch;
-  margin: 26px auto 0;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 14px;
 }
 
 /* Модальные окна */
@@ -1524,19 +1407,6 @@ a {
 @media (max-width: 1080px) {
   .grid-roles {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
-  .pricing-grid {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: 520px;
-    margin: 0 auto;
-  }
-
-  .pricing-card-popular,
-  .pricing-card-popular:hover {
-    transform: none;
   }
 }
 

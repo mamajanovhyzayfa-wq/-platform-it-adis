@@ -116,23 +116,6 @@ export function submitApplication({ type, name, phone, email, role, resumeUrl, e
   })
 }
 
-/** Заявка на оплату тарифа: POST /payments (лимит 5 за 10 минут). */
-export function submitPayment({ plan, name, phone, email, comment }) {
-  return request('/payments', {
-    method: 'POST',
-    body: {
-      plan,
-      name: name.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      comment: comment?.trim() ? comment.trim() : undefined,
-      consent: true,
-    },
-    fallback: 'Сервер не принял заявку на оплату. Попробуйте ещё раз.',
-    rateLimit: 'Слишком много заявок с этого адреса. Попробуйте позже.',
-  })
-}
-
 /** Вход: POST /auth/login (лимит 20 попыток за 15 минут с одного IP). */
 export function login({ identifier, password }) {
   return request('/auth/login', {
