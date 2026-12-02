@@ -200,6 +200,7 @@ model User {
   passwordResets     PasswordResetToken[]
   assignedLeads      Lead[]               @relation("LeadAssignee")
   processedPayments  Payment[]            @relation("PaymentProcessor")
+  processedApplications Application[]     @relation("ApplicationProcessor")
 
   @@index([role])
   @@index([deletedAt])
@@ -967,6 +968,47 @@ enum PaymentStatus {
 /// Заявка на оплату тарифа с лендинга.
 /// Карточные данные сайт не принимает и не хранит: запись фиксирует выбранный
 /// тариф и контакт, а факт оплаты подтверждает менеджер в админ-панели.
+/// Тип заявки с публичного сайта: учёба или трудоустройство.
+enum ApplicationType {
+  STUDY
+  JOB
+}
+
+/// Статус обработки заявки менеджером.
+enum ApplicationStatus {
+  NEW
+  REVIEWING
+  ACCEPTED
+  REJECTED
+}
+
+/// Заявка с лендинга: «Хочу учиться» (ученик/родитель) или «Хочу работать»
+/// (преподаватель/менеджер/администратор). Пользователя не создаёт — решение
+/// и зачисление выполняет менеджер или администратор.
+model Application {
+  id            String            @id @default(uuid())
+  type          ApplicationType
+  name          String
+  phone         String
+  email         String?
+  /// Кем хочет быть заявитель: STUDENT/PARENT для STUDY, TEACHER/MANAGER/ADMIN для JOB.
+  role          RoleName
+  resumeUrl     String?
+  experience    String?
+  status        ApplicationStatus @default(NEW)
+  consentAt     DateTime
+  processedById String?
+  processedAt   DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  processedBy User? @relation("ApplicationProcessor", fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([type, status])
+  @@index([phone])
+}
+
 model Payment {
   id            String        @id @default(uuid())
   planSlug      String

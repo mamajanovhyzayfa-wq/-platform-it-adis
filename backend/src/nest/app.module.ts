@@ -13,6 +13,7 @@ import { CoursesModule } from './modules/courses/courses.module.js'
 import { LessonsModule } from './modules/lessons/lessons.module.js'
 import { TeacherModule } from './modules/teacher/teacher.module.js'
 import { ScheduleModule } from './modules/schedule/schedule.module.js'
+import { ApplicationsModule } from './modules/applications/applications.module.js'
 import { LeadsModule } from './modules/leads/leads.module.js'
 import { PaymentsModule } from './modules/payments/payments.module.js'
 import { ManagerModule } from './modules/manager/manager.module.js'
@@ -41,6 +42,7 @@ import { NotFoundModule } from './not-found.module.js'
     TeacherModule,
     ScheduleModule,
     LeadsModule,
+    ApplicationsModule,
     PaymentsModule,
     ManagerModule,
     // Последним: catch-all 404 не должен перехватывать маршруты других модулей.

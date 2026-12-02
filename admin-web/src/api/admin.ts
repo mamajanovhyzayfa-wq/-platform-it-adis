@@ -1,6 +1,6 @@
 import { http } from './client'
 
-export type Role = 'ADMIN' | 'TEACHER' | 'STUDENT'
+export type Role = 'ADMIN' | 'MANAGER' | 'TEACHER' | 'STUDENT' | 'PARENT'
 
 export interface Dashboard {
   users: { students: number; teachers: number; admins: number; total: number }
@@ -101,6 +101,40 @@ export interface AdminScheduleItem {
   hasRoom: boolean
   course: { id: string; title: string }
   teacher: string
+}
+
+export type ApplicationType = 'STUDY' | 'JOB'
+export type ApplicationStatus = 'NEW' | 'REVIEWING' | 'ACCEPTED' | 'REJECTED'
+
+export interface AdminApplication {
+  id: string
+  type: ApplicationType
+  name: string
+  phone: string
+  email: string | null
+  role: Role
+  resumeUrl: string | null
+  experience: string | null
+  status: ApplicationStatus
+  processedBy: { id: string; firstName: string; lastName: string } | null
+  processedAt: string | null
+  createdAt: string
+}
+
+export interface AdminPayment {
+  id: string
+  planSlug: string
+  planName: string
+  amount: number
+  currency: string
+  status: 'NEW' | 'CONTACTED' | 'PAID' | 'CANCELED'
+  name: string
+  phone: string
+  email: string | null
+  comment: string | null
+  processedAt: string | null
+  processedBy: { id: string; firstName: string; lastName: string } | null
+  createdAt: string
 }
 
 export interface AdminShopOrder {
@@ -205,6 +239,44 @@ export const adminApi = {
   /** Модерация заявки: при отклонении сервер сам возвращает монеты и остаток. */
   updateShopOrder: (id: string, status: 'APPROVED' | 'ISSUED' | 'REJECTED') =>
     http.patch(`/shop/orders/${id}`, { status }).then((response) => response.data),
+
+  applications: (params: {
+    page: number
+    limit: number
+    status: ApplicationStatus | 'ALL'
+    type: ApplicationType | 'ALL'
+    search?: string
+  }) =>
+    http
+      .get<Paginated<AdminApplication>>('/applications', {
+        params: {
+          page: params.page,
+          limit: params.limit,
+          ...(params.status !== 'ALL' ? { status: params.status } : {}),
+          ...(params.type !== 'ALL' ? { type: params.type } : {}),
+          ...(params.search ? { search: params.search } : {}),
+        },
+      })
+      .then((response) => response.data),
+
+  /** Смена статуса заявки: сервер сам фиксирует обработчика и время решения. */
+  updateApplication: (id: string, status: Exclude<ApplicationStatus, 'NEW'>) =>
+    http.patch<AdminApplication>(`/applications/${id}`, { status }).then((response) => response.data),
+
+  payments: (params: { page: number; limit: number; status: 'NEW' | 'CONTACTED' | 'PAID' | 'CANCELED' | 'ALL'; search?: string }) =>
+    http
+      .get<Paginated<AdminPayment>>('/payments', {
+        params: {
+          page: params.page,
+          limit: params.limit,
+          ...(params.status !== 'ALL' ? { status: params.status } : {}),
+          ...(params.search ? { search: params.search } : {}),
+        },
+      })
+      .then((response) => response.data),
+
+  updatePayment: (id: string, status: 'CONTACTED' | 'PAID' | 'CANCELED') =>
+    http.patch<AdminPayment>(`/payments/${id}`, { status }).then((response) => response.data),
 
   auditLogs: (params: { page: number; limit: number; action?: string; entity?: string }) =>
     http

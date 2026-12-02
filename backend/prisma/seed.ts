@@ -3,7 +3,8 @@ import bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
 
-const DEMO_PASSWORD = 'ITadis2026'
+/// Тестовый пароль для всех ролей: простой, чтобы вход проверялся вручную.
+const DEMO_PASSWORD = '123456'
 
 async function main() {
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12)
@@ -71,10 +72,10 @@ async function main() {
   }
 
   const admin = await prisma.user.upsert({
-    where: { email: 'admin@itadis.kg' },
+    where: { email: 'admin@itadis.com' },
     update: {},
     create: {
-      email: 'admin@itadis.kg',
+      email: 'admin@itadis.com',
       passwordHash,
       firstName: 'Айбек',
       lastName: 'Администратов',
@@ -85,10 +86,10 @@ async function main() {
   })
 
   const manager = await prisma.user.upsert({
-    where: { email: 'manager@itadis.kg' },
+    where: { email: 'manager@itadis.com' },
     update: {},
     create: {
-      email: 'manager@itadis.kg',
+      email: 'manager@itadis.com',
       passwordHash,
       firstName: 'Гүлнара',
       lastName: 'Осмонова',
@@ -99,11 +100,11 @@ async function main() {
   })
 
   const teacher = await prisma.user.upsert({
-    where: { email: 'teacher@itadis.kg' },
+    where: { email: 'teacher@itadis.com' },
     update: {},
     create: {
-      email: 'teacher@itadis.kg',
-      phone: '+996700000001',
+      email: 'teacher@itadis.com',
+      phone: '+996700000101',
       passwordHash,
       firstName: 'Нурсултан',
       lastName: 'Асанов',
@@ -121,11 +122,11 @@ async function main() {
   })
 
   const student = await prisma.user.upsert({
-    where: { email: 'student@itadis.kg' },
+    where: { email: 'student@itadis.com' },
     update: {},
     create: {
-      email: 'student@itadis.kg',
-      phone: '+996700000002',
+      email: 'student@itadis.com',
+      phone: '+996700000102',
       passwordHash,
       firstName: 'Адис',
       lastName: 'Исаков',
@@ -145,11 +146,11 @@ async function main() {
 
   // Родитель ученика: демонстрация родительского доступа и связи parent-student.
   const parent = await prisma.user.upsert({
-    where: { email: 'parent@itadis.kg' },
+    where: { email: 'parent@itadis.com' },
     update: {},
     create: {
-      email: 'parent@itadis.kg',
-      phone: '+996700000003',
+      email: 'parent@itadis.com',
+      phone: '+996700000103',
       passwordHash,
       firstName: 'Гульнара',
       lastName: 'Исакова',
@@ -868,12 +869,42 @@ async function main() {
     })
   }
 
-  console.log('Seed завершён. Демо-аккаунты (пароль ITadis2026):')
-  console.log(`  admin:   ${admin.email}`)
-  console.log(`  manager: ${manager.email}`)
-  console.log(`  teacher: ${teacher.email}`)
+  // Демонстрационные заявки: без них раздел «Заявки» в панели пуст.
+  if ((await prisma.application.count()) === 0) {
+    await prisma.application.createMany({
+      data: [
+        {
+          type: 'STUDY',
+          name: 'Айпери Жумабекова',
+          phone: '+996700111222',
+          email: 'aiperi@example.kg',
+          role: 'PARENT',
+          status: 'NEW',
+          consentAt: new Date(),
+        },
+        {
+          type: 'JOB',
+          name: 'Данияр Абдылдаев',
+          phone: '+996700333444',
+          email: 'daniyar@example.kg',
+          role: 'TEACHER',
+          resumeUrl: 'https://example.kg/resume/daniyar',
+          experience: '3 года преподаю JavaScript и React, 20 выпускников.',
+          status: 'REVIEWING',
+          consentAt: new Date(),
+          processedById: manager.id,
+          processedAt: new Date(),
+        },
+      ],
+    })
+  }
+
+  console.log('Seed завершён. Тестовые аккаунты (пароль 123456):')
   console.log(`  student: ${student.email}`)
+  console.log(`  teacher: ${teacher.email}`)
   console.log(`  parent:  ${parent.email} (родитель ${student.firstName})`)
+  console.log(`  manager: ${manager.email}`)
+  console.log(`  admin:   ${admin.email}`)
 }
 
 main()

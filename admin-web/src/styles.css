@@ -611,7 +611,8 @@ select:focus {
 
 /* ---------- статусы и вкладки ---------- */
 .badge-new,
-.badge-submitted {
+.badge-submitted,
+.badge-contacted {
   background: #fff6e5;
   color: var(--warning);
 }
@@ -619,7 +620,8 @@ select:focus {
 .badge-approved,
 .badge-reviewed,
 .badge-passed,
-.badge-issued {
+.badge-issued,
+.badge-paid {
   background: #e7f8ee;
   color: var(--success);
 }

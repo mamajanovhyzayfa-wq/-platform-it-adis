@@ -13,6 +13,9 @@ const ROLE_LABELS = {
   MANAGER: 'Менеджер',
 }
 
+/** Панель управления: доступна администратору и менеджеру, если задан её адрес. */
+const ADMIN_PANEL_URL = (import.meta.env.VITE_ADMIN_URL ?? '').replace(/\/+$/, '')
+
 const ROLE_SLUGS = {
   STUDENT: 'student',
   TEACHER: 'teacher',
@@ -108,6 +111,11 @@ export function AccountPage() {
           </div>
 
           <div className="account-actions">
+            {(user.role === 'ADMIN' || user.role === 'MANAGER') && ADMIN_PANEL_URL ? (
+              <a className="button" href={ADMIN_PANEL_URL}>
+                Панель управления
+              </a>
+            ) : null}
             {role ? (
               <Link className="button button-outline" to={`/roles/${role.slug}`}>
                 О кабинете роли

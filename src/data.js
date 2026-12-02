@@ -54,7 +54,7 @@ export const roles = [
       {
         icon: 'video',
         title: 'Видеоконференции LiveDigital',
-        text: 'Комната создаётся при создании занятия, преподаватель и ученик входят по ссылке без ручного ввода пароля.',
+        text: 'Комната создаётся при создании занятия, преподаватель и ученик входят по короткоживущему токену без ручного ввода пароля.',
       },
       {
         icon: 'chart',
@@ -158,8 +158,6 @@ export const roles = [
   },
 ]
 
-export const roleOptions = ['Ученик', 'Родитель', 'Партнёр']
-
 export const features = [
   {
     title: 'Курсы и уроки',
@@ -220,7 +218,7 @@ export const stack = [
   },
   {
     title: 'Занятия и веб',
-    items: ['LiveKit', 'WebRTC', 'React', 'Vite', 'TanStack Query'],
+    items: ['LiveDigital', 'WebRTC', 'React', 'Vite', 'TanStack Query'],
   },
 ]
 

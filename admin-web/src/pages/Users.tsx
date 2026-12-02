@@ -3,8 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi, type Role } from '../api/admin'
 import { errorMessage } from '../api/client'
 
-const roles: Role[] = ['STUDENT', 'TEACHER', 'ADMIN']
-const roleLabels: Record<Role, string> = { STUDENT: 'Ученик', TEACHER: 'Преподаватель', ADMIN: 'Администратор' }
+const roles: Role[] = ['STUDENT', 'PARENT', 'TEACHER', 'MANAGER', 'ADMIN']
+const roleLabels: Record<Role, string> = {
+  STUDENT: 'Ученик',
+  PARENT: 'Родитель',
+  TEACHER: 'Преподаватель',
+  MANAGER: 'Менеджер',
+  ADMIN: 'Администратор',
+}
 
 export function UsersPage() {
   const queryClient = useQueryClient()

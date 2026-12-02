@@ -8,6 +8,8 @@ export interface AdminSession {
   email: string
   firstName: string
   lastName: string
+  /** Роль нужна, чтобы показать менеджеру только его разделы. */
+  role?: 'ADMIN' | 'MANAGER'
 }
 
 export function getToken(): string | null {

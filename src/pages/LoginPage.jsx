@@ -5,7 +5,14 @@ import { saveSession } from '../session.js'
 import { roles } from '../data.js'
 import { Brand, Icon } from '../components/ui.jsx'
 
-/** Вход в кабинет: POST /api/auth/login, токены сохраняются в сессии браузера. */
+/** Панель управления для администратора и менеджера (отдельное приложение admin-web). */
+const ADMIN_PANEL_URL = (import.meta.env.VITE_ADMIN_URL ?? '').replace(/\/+$/, '')
+
+/**
+ * Вход в кабинет: POST /api/auth/login, токены сохраняются в сессии браузера.
+ * Администратор и менеджер попадают в панель управления, остальные роли — в
+ * личный кабинет лендинга.
+ */
 export function LoginPage() {
   const [params] = useSearchParams()
   const role = roles.find((item) => item.slug === params.get('role'))
@@ -25,6 +32,13 @@ export function LoginPage() {
     try {
       const result = await login({ identifier, password })
       saveSession({ user: result.user, ...result.tokens })
+
+      const staff = result.user.role === 'ADMIN' || result.user.role === 'MANAGER'
+      if (staff && ADMIN_PANEL_URL) {
+        window.location.assign(ADMIN_PANEL_URL)
+        return
+      }
+
       navigate('/account', { replace: true })
     } catch (err) {
       setError(err.message)
@@ -95,6 +109,20 @@ export function LoginPage() {
             Нет аккаунта? Оставьте заявку через кнопку «Подать заявку» — менеджер подключит кабинет и пришлёт
             данные для входа.
           </p>
+
+          {import.meta.env.DEV ? (
+            <details className="login-demo">
+              <summary>Тестовые аккаунты</summary>
+              <ul>
+                <li>student@itadis.com — ученик</li>
+                <li>parent@itadis.com — родитель</li>
+                <li>teacher@itadis.com — преподаватель</li>
+                <li>manager@itadis.com — менеджер</li>
+                <li>admin@itadis.com — администратор</li>
+                <li>пароль у всех: 123456</li>
+              </ul>
+            </details>
+          ) : null}
 
           <div className="login-links">
             <Link to="/#roles">← Все роли</Link>

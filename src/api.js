@@ -11,23 +11,12 @@ const BASE = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/+$/, '')
 
 const TIMEOUT_MS = 15000
 
-const AUDIENCE_BY_LABEL = {
-  Ученик: 'STUDENT',
-  Родитель: 'PARENT',
-  Партнёр: 'PARTNER',
-}
-
 export class ApiError extends Error {
   constructor(message, status = 0) {
     super(message)
     this.name = 'ApiError'
     this.status = status
   }
-}
-
-/** «Ученик» → STUDENT; неизвестная подпись не должна ломать запрос. */
-export function audienceFromLabel(label) {
-  return AUDIENCE_BY_LABEL[label] ?? 'STUDENT'
 }
 
 function parseJson(text) {
@@ -84,16 +73,21 @@ async function request(
   }
 }
 
-/** Заявка на обучение: POST /leads (публичный маршрут с лимитом 5 за 10 минут). */
-export function submitLead({ name, phone, email, audience, message }) {
-  return request('/leads', {
+/**
+ * Заявка с лендинга: POST /applications (публичный маршрут с лимитом 5 за 10 минут).
+ * type — STUDY или JOB; role — роль, выбранная на втором шаге формы.
+ */
+export function submitApplication({ type, name, phone, email, role, resumeUrl, experience }) {
+  return request('/applications', {
     method: 'POST',
     body: {
+      type,
       name: name.trim(),
       phone: phone.trim(),
-      email: email.trim(),
-      audience: audienceFromLabel(audience),
-      message: message?.trim() ? message.trim() : undefined,
+      email: email?.trim() ?? '',
+      role,
+      resumeUrl: resumeUrl?.trim() || undefined,
+      experience: experience?.trim() || undefined,
       consent: true,
     },
     fallback: 'Сервер не принял заявку. Попробуйте ещё раз.',

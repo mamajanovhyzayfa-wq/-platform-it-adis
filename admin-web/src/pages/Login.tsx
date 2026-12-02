@@ -16,8 +16,8 @@ export function LoginPage() {
     setLoading(true)
     try {
       const result = await adminApi.login(identifier.trim(), password)
-      if (result.user.role !== 'ADMIN') {
-        setError('Панель доступна только администраторам платформы')
+      if (result.user.role !== 'ADMIN' && result.user.role !== 'MANAGER') {
+        setError('Панель доступна администраторам и менеджерам платформы')
         return
       }
       saveSession(result.tokens.accessToken, {
@@ -25,8 +25,9 @@ export function LoginPage() {
         email: result.user.email,
         firstName: result.user.firstName,
         lastName: result.user.lastName,
+        role: result.user.role,
       })
-      navigate('/', { replace: true })
+      navigate(result.user.role === 'MANAGER' ? '/applications' : '/', { replace: true })
     } catch (loginError) {
       setError(errorMessage(loginError, 'Неверный email или пароль'))
     } finally {
@@ -46,7 +47,7 @@ export function LoginPage() {
         </div>
 
         <h1>Вход в панель</h1>
-        <p className="muted">Доступ только для аккаунтов с ролью администратора.</p>
+        <p className="muted">Доступ для администраторов и менеджеров. Остальным ролям — личный кабинет.</p>
 
         <label className="field">
           <span>Email или телефон</span>

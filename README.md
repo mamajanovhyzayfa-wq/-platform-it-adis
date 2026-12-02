@@ -91,17 +91,18 @@ npm run build      # tsc --noEmit + vite build в dist/
 npm run preview    # локальный просмотр production-сборки
 ```
 
-Вход — только аккаунт с ролью `ADMIN` (`admin@itadis.kg` / `ITadis2026`). Для деплоя за другим доменом
+Вход — аккаунты с ролью `ADMIN` или `MANAGER` (`admin@itadis.com` / `manager@itadis.com`, пароль `123456`); менеджер видит только раздел «Заявки». Для деплоя за другим доменом
 задайте `VITE_API_URL` (например, `https://api.itadis.kg/api`) на этапе сборки.
 
 ### Демо-аккаунты (после `npm run prisma:seed`)
 
 | Роль | Email | Телефон | Пароль |
 | --- | --- | --- | --- |
-| Администратор | admin@itadis.kg | — | `ITadis2026` |
-| Преподаватель | teacher@itadis.kg | +996700000001 | `ITadis2026` |
-| Ученик | student@itadis.kg | +996700000002 | `ITadis2026` |
-| Родитель | parent@itadis.kg | +996700000003 | `ITadis2026` |
+| Администратор | admin@itadis.com | — | `123456` |
+| Менеджер | manager@itadis.com | — | `123456` |
+| Преподаватель | teacher@itadis.com | +996700000101 | `123456` |
+| Ученик | student@itadis.com | +996700000102 | `123456` |
+| Родитель | parent@itadis.com | +996700000103 | `123456` |
 
 Вход возможен по email или телефону. Приложение само перенаправляет в интерфейс роли.
 
@@ -310,7 +311,7 @@ npm run dev        # http://localhost:5174, /api проксируется на :
 npm run build      # tsc --noEmit + vite build в dist/
 ```
 
-Вход — аккаунт с ролью `ADMIN` (демо: `admin@itadis.kg` / `ITadis2026`); аккаунты других ролей в панель не пускаются. Разделы: обзор с графиками (доли записей, очередь ДЗ, популярные курсы), пользователи (поиск, смена роли, блокировка), курсы, расписание (день/неделя/месяц), проверка домашних работ и тестов, модерация магазина, транзакции IT Coins, журнал аудита.
+Вход — аккаунты с ролями `ADMIN` и `MANAGER` (демо: `admin@itadis.com` / `manager@itadis.com`, пароль `123456`); менеджеру доступен раздел «Заявки», остальные роли в панель не пускаются. Разделы: обзор с графиками (доли записей, очередь ДЗ, популярные курсы), пользователи (поиск, смена роли, блокировка), курсы, расписание (день/неделя/месяц), проверка домашних работ и тестов, модерация магазина, транзакции IT Coins, журнал аудита.
 
 API панели: `GET /api/admin/dashboard`, `GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/courses`, `GET /api/admin/submissions`, `GET /api/admin/test-attempts`, `GET /api/admin/coin-transactions`, `GET /api/admin/schedule`, `GET /api/admin/shop-orders`, `GET /api/admin/analytics`, `GET /api/admin/audit-logs`; модерация заявки — `PATCH /api/shop/orders/:id`. Все маршруты требуют access-токен администратора; изменения ролей и блокировки пишутся в `audit_logs`, отклонение заявки возвращает монеты и остаток.
 
