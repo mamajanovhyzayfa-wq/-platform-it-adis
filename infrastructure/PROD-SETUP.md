@@ -226,6 +226,11 @@ docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml u
 | `401 «Неверный email/телефон или пароль»` на `student@itadis.com` | сид не выполнен на боевой БД (или другой `DATABASE_URL`) | `node prisma/seed.ts` в контейнере backend |
 | `CORS`/`Failed to fetch`, `ACAO: http://localhost:8081` | в `.env` сервера неверный `APP_ORIGIN` | задать `APP_ORIGIN=https://platform-it-adis-nmtovk.freebuff.site` и перезапустить backend |
 
+Важно: сайт нельзя публиковать кнопкой «Publish» в панели. Она собирает статику в
+`freebuff-sites-build/` с воркером-заглушкой (`fetch → env.ASSETS.fetch`) и затирает
+прокси `sites/worker.js`, после чего `/api/*` снова отвечает `405`. Публикация — только
+через `freebuff.sites.json` (в нём `entrypoint: worker.js`).
+
 Проверка API снаружи (сайт не участвует):
 
 ```bash
