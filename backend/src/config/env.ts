@@ -7,6 +7,8 @@ const PLACEHOLDER_SECRET = /change-me|replace-with|please|dev-|secret-only|examp
 const baseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
+  // Сколько прокси-хопов стоит перед API: за Caddy — 1. Пусто — X-Forwarded-* не доверяем.
+  TRUST_PROXY: z.string().trim().default(''),
   APP_ORIGIN: z.string().default('http://localhost:8081'),
   DATABASE_URL: z.string().default('postgresql://itadis:itadis@localhost:5432/itadis?schema=public'),
   JWT_ACCESS_SECRET: z.string().min(16).default('dev-access-secret-change-me'),

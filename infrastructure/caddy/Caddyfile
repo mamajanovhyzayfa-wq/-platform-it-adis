@@ -27,11 +27,19 @@
 		-Server
 	}
 
-	# REST API, файлы, Socket.IO и health-check — на backend (порт 4000, наружу не публикуется).
-	@backend path /api /api/* /uploads/* /socket.io/* /healthz
-	reverse_proxy @backend backend:4000
+	# Порядок внутри route важен и буквален: respond отсортировался бы раньше
+	# reverse_proxy и перехватил бы все запросы (404 вместо API и вложений).
+	route {
+		# REST API, файлы, Socket.IO и health-check — на backend (порт 4000, наружу не публикуется).
+		@backend path /api /api/* /uploads/* /socket.io/* /healthz
+		reverse_proxy @backend backend:4000 {
+			# Клиентский X-Forwarded-For перезаписываем, а не дополняем: backend доверяет
+			# одному хопу (TRUST_PROXY=1), и подложенный клиентом адрес иначе стал бы его IP.
+			header_up X-Forwarded-For {http.request.remote.host}
+		}
 
-	respond "Not Found" 404
+		respond "Not Found" 404
+	}
 
 	log {
 		output stdout

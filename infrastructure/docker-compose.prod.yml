@@ -8,6 +8,9 @@
 #     (BACKEND_BIND=127.0.0.1 в .env), PostgreSQL и Redis слушают только loopback.
 services:
   backend:
+    environment:
+      # Один хоп — Caddy: адрес клиента берётся из X-Forwarded-For, который Caddy перезаписывает.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
     volumes:
       # Вложения чата/решений лежат внутри контейнера; без тома пересборка образа
       # стирает уже загруженные файлы.

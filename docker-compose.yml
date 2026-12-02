@@ -45,6 +45,8 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET (openssl rand -base64 48)}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET (openssl rand -base64 48)}
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN to the https site address}
+      # Число прокси-хопов: пусто — API опубликован напрямую (dev), 1 — за Caddy.
+      TRUST_PROXY: ${TRUST_PROXY:-}
       # LiveDigital — облачный сервис, отдельный контейнер не нужен.
       LIVEDIGITAL_API_URL: ${LIVEDIGITAL_API_URL:-https://moodhood-api.livedigital.space/v1}
       # Без токена и пространства API работает, а видео отвечает 503 (см. backend/src/config/env.ts).

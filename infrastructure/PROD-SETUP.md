@@ -12,7 +12,9 @@
 ```
 
 Порты 4000, 5432 и 6379 после шага 4 наружу не публикуются: в `docker-compose.yml` они
-привязаны к `127.0.0.1`, а `BACKEND_BIND=127.0.0.1` убирает публикацию API.
+привязаны к `127.0.0.1`, а `BACKEND_BIND=127.0.0.1` убирает публикацию API. `TRUST_PROXY=1`
+сообщает backend, что перед ним ровно один прокси: иначе все клиенты одного Caddy выглядели
+бы одним IP (общий лимит запросов), а ссылки на вложения отдавались бы по `http`.
 
 ---
 
@@ -62,6 +64,8 @@ APP_ORIGIN=https://platform-it-adis-nmtovk.freebuff.site
 
 # --- Сеть: наружу только Caddy ---
 BACKEND_BIND=127.0.0.1
+# Один хоп — Caddy: адрес клиента из X-Forwarded-For (лимиты, аудит, https-ссылки вложений).
+TRUST_PROXY=1
 BACKEND_PORT=4000
 POSTGRES_PORT=5432
 REDIS_PORT=6379

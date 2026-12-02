@@ -25,6 +25,14 @@ async function bootstrap(): Promise<void> {
   // bodyParser отключён: вебхукам LiveDigital нужно сырое тело до express.json.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false })
 
+  // За Caddy реальный адрес клиента приходит в X-Forwarded-For. TRUST_PROXY задаёт число
+  // доверенных хопов (на сервере — 1, один Caddy). Без него Express игнорирует заголовок:
+  // все клиенты выглядят одним IP прокси (лимиты и аудит), а ссылки на вложения получают
+  // http вместо https. Число хопов, а не доверие всем заголовкам: иначе клиент подделает IP.
+  if (env.TRUST_PROXY) {
+    app.set('trust proxy', /^\d+$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : env.TRUST_PROXY)
+  }
+
   // cross-origin нужен, чтобы вложения из /uploads открывались в мобильном приложении и панели.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
   // Только exact-origin: чужой Origin не получает ACAO, а не «разрешённый» заголовок
