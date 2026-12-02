@@ -1,83 +1,80 @@
 import { useEffect, useState } from 'react'
+import { submitPayment } from '../api.js'
 import { Icon, Modal } from './ui.jsx'
 
-const emptyCard = { number: '', expiry: '', cvc: '', holder: '' }
+const emptyForm = { name: '', phone: '', email: '', comment: '' }
 
-function digitsOnly(value) {
-  return value.replace(/\D/g, '')
-}
-
-function formatCard(value) {
-  return digitsOnly(value).slice(0, 16).replace(/(\d{4})(?=\d)/g, '$1 ')
-}
-
-function formatExpiry(value) {
-  const digits = digitsOnly(value).slice(0, 4)
-  return digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits
-}
-
-function validate(card) {
+function validate(form) {
   const errors = {}
-  if (digitsOnly(card.number).length !== 16) errors.number = 'Введите 16 цифр карты'
-  const expiry = card.expiry.match(/^(\d{2})\/(\d{2})$/)
-  if (!expiry || Number(expiry[1]) < 1 || Number(expiry[1]) > 12) errors.expiry = 'ММ/ГГ'
-  if (digitsOnly(card.cvc).length < 3) errors.cvc = 'CVC'
-  if (card.holder.trim().length < 3) errors.holder = 'ФИО владельца'
+  if (form.name.trim().length < 2) errors.name = 'Укажите имя'
+  if (form.phone.replace(/\D/g, '').length < 9) errors.phone = 'Укажите номер телефона'
+  if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = 'Проверьте email'
   return errors
 }
 
-/** Имитация платёжного шлюза: проверяет поля и показывает подтверждение. */
+/**
+ * Оформление тарифа: POST /api/payments создаёт заявку на оплату в базе.
+ * Карточные данные сайт не принимает и не хранит — оплату подтверждает менеджер.
+ */
 export function PaymentModal({ plan, onClose }) {
-  const [card, setCard] = useState(emptyCard)
+  const [form, setForm] = useState(emptyForm)
   const [errors, setErrors] = useState({})
-  const [processing, setProcessing] = useState(false)
-  const [paid, setPaid] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [created, setCreated] = useState(null)
 
   useEffect(() => {
     if (!plan) return
-    setCard(emptyCard)
+    setForm(emptyForm)
     setErrors({})
-    setProcessing(false)
-    setPaid(false)
+    setSending(false)
+    setFailure('')
+    setCreated(null)
   }, [plan])
 
   if (!plan) return null
 
-  const update = (field, format) => (event) => {
-    const value = format ? format(event.target.value) : event.target.value
-    setCard((current) => ({ ...current, [field]: value }))
+  const update = (field) => (event) => {
+    setForm((current) => ({ ...current, [field]: event.target.value }))
     setErrors((current) => ({ ...current, [field]: undefined }))
+    setFailure('')
   }
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault()
-    const nextErrors = validate(card)
+    const nextErrors = validate(form)
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
-    setProcessing(true)
-    window.setTimeout(() => {
-      setProcessing(false)
-      setPaid(true)
-    }, 900)
+    setSending(true)
+    setFailure('')
+    try {
+      const result = await submitPayment({ plan: plan.slug, ...form })
+      setCreated(result)
+    } catch (error) {
+      setFailure(error.message)
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
     <Modal
       open={Boolean(plan)}
       onClose={onClose}
-      title={paid ? undefined : `Оплата тарифа «${plan.name}»`}
-      subtitle={paid ? undefined : 'Демонстрационный платёж: деньги не списываются.'}
+      title={created ? undefined : `Оформление тарифа «${plan.name}»`}
+      subtitle={created ? undefined : 'Оставьте контакт — менеджер подтвердит оплату и подключит кабинет.'}
       size="sm"
     >
-      {paid ? (
+      {created ? (
         <div className="form-success">
           <span className="form-success-icon">
             <Icon name="check" />
           </span>
-          <h2>Платёж подтверждён</h2>
+          <h2>Заявка на оплату создана</h2>
           <p>
-            Тариф «{plan.name}» активирован на демо-аккаунте. Сумма к оплате — {plan.price} {plan.period.split(' ')[0]}.
+            Тариф «{created.planName}», сумма {created.amount} сом. Номер заявки — {created.id.slice(0, 8)}. Менеджер
+            свяжется по номеру {form.phone.trim()}, подтвердит оплату и активирует доступ.
           </p>
           <button type="button" className="button" onClick={onClose}>
             Вернуться к тарифам
@@ -93,67 +90,68 @@ export function PaymentModal({ plan, onClose }) {
           </div>
 
           <label className="field">
-            <span>Номер карты</span>
+            <span>Имя</span>
             <input
-              value={card.number}
-              onChange={update('number', formatCard)}
-              placeholder="0000 0000 0000 0000"
-              inputMode="numeric"
-              autoComplete="cc-number"
-              aria-invalid={Boolean(errors.number)}
+              value={form.name}
+              onChange={update('name')}
+              placeholder="Как к вам обращаться"
+              autoComplete="name"
+              aria-invalid={Boolean(errors.name)}
               required
             />
-            {errors.number ? <em className="field-error">{errors.number}</em> : null}
+            {errors.name ? <em className="field-error">{errors.name}</em> : null}
           </label>
-
-          <div className="form-row">
-            <label className="field">
-              <span>Срок действия</span>
-              <input
-                value={card.expiry}
-                onChange={update('expiry', formatExpiry)}
-                placeholder="ММ/ГГ"
-                inputMode="numeric"
-                autoComplete="cc-exp"
-                aria-invalid={Boolean(errors.expiry)}
-                required
-              />
-              {errors.expiry ? <em className="field-error">{errors.expiry}</em> : null}
-            </label>
-
-            <label className="field">
-              <span>CVC</span>
-              <input
-                value={card.cvc}
-                onChange={update('cvc', (value) => digitsOnly(value).slice(0, 4))}
-                placeholder="•••"
-                inputMode="numeric"
-                autoComplete="cc-csc"
-                aria-invalid={Boolean(errors.cvc)}
-                required
-              />
-              {errors.cvc ? <em className="field-error">{errors.cvc}</em> : null}
-            </label>
-          </div>
 
           <label className="field">
-            <span>ФИО владельца</span>
+            <span>Телефон</span>
             <input
-              value={card.holder}
-              onChange={update('holder', (value) => value.toUpperCase())}
-              placeholder="IVAN IVANOV"
-              autoComplete="cc-name"
-              aria-invalid={Boolean(errors.holder)}
+              value={form.phone}
+              onChange={update('phone')}
+              placeholder="+996 700 000 000"
+              inputMode="tel"
+              autoComplete="tel"
+              aria-invalid={Boolean(errors.phone)}
               required
             />
-            {errors.holder ? <em className="field-error">{errors.holder}</em> : null}
+            {errors.phone ? <em className="field-error">{errors.phone}</em> : null}
           </label>
 
-          <button type="submit" className="button button-accent" disabled={processing}>
-            {processing ? 'Проводим платёж…' : 'Подтвердить платёж'}
+          <label className="field">
+            <span>Email</span>
+            <input
+              value={form.email}
+              onChange={update('email')}
+              placeholder="name@example.com"
+              inputMode="email"
+              autoComplete="email"
+              aria-invalid={Boolean(errors.email)}
+            />
+            {errors.email ? <em className="field-error">{errors.email}</em> : null}
+          </label>
+
+          <label className="field">
+            <span>Комментарий (необязательно)</span>
+            <textarea
+              value={form.comment}
+              onChange={update('comment')}
+              placeholder="Удобное время звонка, способ оплаты"
+              rows={3}
+              maxLength={1000}
+            />
+          </label>
+
+          {failure ? (
+            <p className="form-error" role="alert">
+              {failure}
+            </p>
+          ) : null}
+
+          <button type="submit" className="button button-accent" disabled={sending}>
+            {sending ? 'Создаём заявку…' : 'Оформить тариф'}
           </button>
           <p className="form-note">
-            <Icon name="shield" className="form-note-icon" /> Данные карты не сохраняются. Реальный шлюз подключается позже.
+            <Icon name="shield" className="form-note-icon" /> Данные карты на сайте не запрашиваются и не хранятся:
+            оплату подтверждает менеджер. Нажимая кнопку, вы соглашаетесь на обработку персональных данных.
           </p>
         </form>
       )}

@@ -207,7 +207,7 @@
   "privacy.section2Title": "Why we need the data",
   "privacy.section2Text": "To run the learning process: show courses and the schedule, accept homework and tests, award IT Coins, send notifications and build reports for the teacher and the parent. We do not use the data for advertising and never sell it.",
   "privacy.section3Title": "Who receives the data",
-  "privacy.section3Text": "Only the processors without which the platform cannot work: the email service, the LiveKit video provider for classes and the push notification delivery service. Transfers are limited to the minimum necessary scope.",
+  "privacy.section3Text": "Only the processors without which the platform cannot work: the email service, the LiveDigital video provider for classes and the push notification delivery service. Transfers are limited to the minimum necessary scope.",
   "privacy.section4Title": "Storage and protection",
   "privacy.section4Text": "Passwords are stored only as hashes, database access is role-based, and administrator actions are recorded in the audit log. Personal data is kept until the account is deleted or consent is withdrawn.",
   "privacy.section5Title": "Your rights",

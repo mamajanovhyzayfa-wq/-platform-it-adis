@@ -18,7 +18,7 @@ REST API + Socket.IO. Документ описывает **существующ
 - [5. Homework](#5-homework)
 - [6. Tests](#6-tests)
 - [7. Schedule](#7-schedule)
-- [8. Video (LiveKit)](#8-video-livekit)
+- [8. Video (LiveDigital)](#8-video-livedigital)
 - [9. Messages](#9-messages)
 - [10. Notifications](#10-notifications)
 - [11. Coins](#11-coins)
@@ -623,16 +623,16 @@ Query: `from`, `to` — ISO 8601 (по умолчанию −7 дней…+60 д
 
 ---
 
-## 8. Video (LiveKit)
+## 8. Video (LiveDigital)
 
 | Метод | Путь | Доступ | Назначение |
 | --- | --- | --- | --- |
-| GET | `/video/status` | A | Настроен ли LiveKit и хранилище записей |
+| GET | `/video/status` | A | Настроен ли LiveDigital |
 | POST | `/video/rooms` | T (свой курс), AD | Создать/получить комнату занятия |
-| POST | `/video/rooms/join` | A / owner | Токен участника и URL |
+| POST | `/video/rooms/join` | A / owner | Одноразовая ссылка на комнату |
 | POST | `/video/rooms/:id/leave` | A | Отметить выход, закрыть интервал |
 | POST | `/video/rooms/:id/end` | T, AD | Завершить занятие |
-| POST | `/video/rooms/:id/recording/start` | T, AD | Запустить запись (Egress) |
+| POST | `/video/rooms/:id/recording/start` | T, AD | Запустить облачную запись |
 | POST | `/video/rooms/:id/recording/stop` | T, AD | Остановить запись по `recordingId` |
 | GET | `/video/rooms/:id/attendance` | T, AD | Посещаемость занятия |
 | GET | `/video/recordings` | A / owner | Записи доступных занятий |
@@ -640,11 +640,11 @@ Query: `from`, `to` — ISO 8601 (по умолчанию −7 дней…+60 д
 ### GET /video/status
 
 ```json
-{ "enabled": true, "recording": false }
+{ "enabled": true, "recording": true, "provider": "livedigital" }
 ```
 
-`enabled` — заданы `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`; `recording` — заданы
-`RECORDING_S3_*`. При `enabled: false` остальные маршруты отвечают `503 VIDEO_NOT_CONFIGURED`.
+`enabled` — заданы `LIVEDIGITAL_PERSONAL_TOKEN` и `LIVEDIGITAL_SPACE_ID`; запись доступна вместе с видео
+(облачная запись LiveDigital). При `enabled: false` остальные маршруты отвечают `503 VIDEO_NOT_CONFIGURED`.
 
 ### POST /video/rooms
 
@@ -665,14 +665,15 @@ Query: `from`, `to` — ISO 8601 (по умолчанию −7 дней…+60 д
 ученик записан на курс; окно доступа — с 15 минут до начала до окончания занятия (+ допуск). Ответ:
 
 ```json
-{ "roomId": "...", "roomName": "schedule-...", "url": "wss://livekit.example.com",
-  "token": "eyJ...", "expiresAt": "...", "canPublish": true, "isModerator": false,
+{ "roomId": "...", "roomName": "itadis-...", "joinUrl": "https://...room-access...",
+  "expiresAt": "...", "isModerator": false,
   "schedule": { "id": "...", "title": "...", "startsAt": "...", "endsAt": "..." },
   "course": { "id": "...", "title": "..." }, "teacher": "Айгуль Осмонова" }
 ```
 
-Токен короткоживущий, содержит `roomJoin` и права публикации; `isModerator` истинно для преподавателя
-и админа. При входе создаётся/переоткрывается `Attendance`; первая комната переходит в `LIVE`.
+`joinUrl` — одноразовая ссылка LiveDigital под конкретного пользователя и роль (`moderator`/`user`),
+действует 6 часов; `isModerator` истинно для преподавателя и админа. При входе создаётся/переоткрывается
+`Attendance`; первая комната переходит в `LIVE`.
 
 ### POST /video/rooms/:id/leave
 
@@ -684,9 +685,10 @@ Query: `from`, `to` — ISO 8601 (по умолчанию −7 дней…+60 д
 
 ### Запись
 
-- `POST /rooms/:id/recording/start` → `{ recordingId, egressId, status }`; без S3 — `503`.
-- `POST /rooms/:id/recording/stop` → `{ recordingId, egressId, status: "STOPPING" }`.
-- URL записи появляется после вебхука `egress_ended`.
+- `POST /rooms/:id/recording/start` → `{ id, status, startedAt }`, запись включает провайдер.
+- `POST /rooms/:id/recording/stop` → `{ id, status: "STOPPING" }`.
+- Статус записи обновляется вебхуками `record_started`/`record_finished`/`record_aborted`/`record_failed`;
+  ссылка на скачивание запрашивается у LiveDigital при выдаче списка (живёт 24 часа).
 
 ### GET /video/rooms/:id/attendance
 
@@ -701,7 +703,7 @@ Query: `from`, `to` — ISO 8601 (по умолчанию −7 дней…+60 д
 
 Только записи занятий, доступных пользователю (свои курсы/зачисления; админ — все):
 `{ id, status, url, startedAt, endedAt, schedule: { id, title, startsAt, course: { id, title } } }`.
-`url` появляется после обработки вебхука `egress_ended`.
+`url` — свежая ссылка на скачивание записи LiveDigital (действует 24 часа).
 
 ---
 
@@ -1033,16 +1035,17 @@ const socket = io(API_ORIGIN, { auth: { token: accessToken }, transports: ['webs
 
 ## 17. Вебхуки
 
-`POST /api/video/webhooks/livekit` — без пользовательской авторизации, но с проверкой подписи LiveKit
-и хеша сырого тела. Обрабатываемые события: `room_started`, `room_finished`, `participant_joined`,
-`participant_left`, `egress_started`, `egress_updated`, `egress_ended`.
+`POST /api/video/webhooks/livedigital` — без пользовательской авторизации, но с проверкой
+HMAC-SHA256 (`signature`) над телом события с секретом `LIVEDIGITAL_WEBHOOK_SECRET`. Обрабатываемые
+события: `call_started`, `call_finished`, `record_started`, `record_finished`, `record_aborted`,
+`record_failed`.
 
 Правила:
 
 - тело читается как raw (`express.raw`), чтобы проверка подписи не зависела от сериализации;
-- неверная подпись/хеш — `401`, событие не применяется;
-- `egress_ended` записывает `url` в `VideoRecording`;
-- обработка идемпотентна по `egressId`/`roomName`.
+- неверная подпись — `401`, событие не применяется;
+- `record_*` обновляют `VideoRecording` по `providerRecordId`;
+- обработка идемпотентна по `providerRecordId`/`providerRoomId`.
 
 ---
 
@@ -1062,7 +1065,7 @@ const socket = io(API_ORIGIN, { auth: { token: accessToken }, transports: ['webs
 | 422 | `VALIDATION_ERROR` | Ошибка Zod; `details[]` с путями и сообщениями |
 | 429 | `TOO_MANY_REQUESTS` | Превышен лимит попыток |
 | 500 | `INTERNAL_ERROR` | Необработанная ошибка (детали только в логе сервера) |
-| 503 | `VIDEO_NOT_CONFIGURED` | Не заданы ключи LiveKit/S3 |
+| 503 | `VIDEO_NOT_CONFIGURED` | Не заданы токен и пространство LiveDigital |
 
 Правила безопасности ответов: внутренние сообщения ошибок и стек не отдаются клиенту; для скрытых
 объектов используется `404`, а не `403`; проверка прав выполняется до обращения к данным.

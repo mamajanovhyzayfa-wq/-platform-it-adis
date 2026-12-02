@@ -29,7 +29,7 @@
    маршруте; клиентская навигация — только удобство, не защита.
 3. **Разделение ролей на уровне интерфейса.** У ученика и преподавателя отдельные группы маршрутов и разные
    экраны, а не один экран с подменой подписей.
-4. **Секреты только на сервере.** Ключи LiveKit, S3, SMTP, провайдера AI не попадают в мобильный бандл.
+4. **Секреты только на сервере.** Токен LiveDigital, SMTP и ключ провайдера AI не попадают в мобильный бандл.
 5. **Идемпотентность критичных операций.** Отправка домашней работы (`idempotencyKey`) и списание монет
    защищены от повторного выполнения; вебхуки проверяются по подписи.
 6. **Один дизайн-язык.** Цвета, отступы, радиусы и типографика — только из `mobile/src/theme` и
@@ -83,7 +83,7 @@ ITadis/
 │       └── styles.css          # дизайн панели
 ├── infrastructure/             # Конфигурации развёртывания (см. infrastructure/README.md)
 ├── src/, public/, index.html   # Витрина-лендинг (Vite) и иконка приложения
-├── docker-compose.yml          # PostgreSQL 16, Redis 7, LiveKit, backend
+├── docker-compose.yml          # PostgreSQL 16, Redis 7, backend (видео — облако LiveDigital)
 ├── .env.example                # переменные docker compose
 ├── ARCHITECTURE.md
 ├── API_STRUCTURE.md
@@ -114,7 +114,7 @@ ITadis/
 | Homework | `app/(student)/homework.tsx`, `app/homework/[id].tsx`, `app/(teacher)/homework.tsx`, `app/teacher-homework/[id].tsx`, `app/teacher-submission/[id].tsx` | ✔ создание/редактирование преподавателем, сдача с текстом, ссылкой и файлами, повторная сдача, проверка с оценкой/возвратом; файлы — ссылки (без загрузчика) | — |
 | Quizzes | `app/test/[id].tsx` | ◐ прохождение и результаты есть, конструктора нет | 5 |
 | Schedule | `app/(student)/schedule.tsx`, `app/(teacher)/schedule.tsx`, `components/schedule.tsx` | ✔ календарь день/неделя/месяц, создание занятия преподавателем, конфликты проверяет сервер | — |
-| VideoConference | `app/video/[scheduleId].tsx`, `services/socket.ts` | ◐ LiveKit-комната, без чата/демонстрации экрана | 6 |
+| VideoConference | `app/video/[scheduleId].tsx`, `services/socket.ts` | ✔ комната LiveDigital открывается в браузере, посещаемость и запись — на сервере | — |
 | Messenger | `app/messages/*` | ✔ диалоги, realtime, жалобы | — |
 | Notifications | `app/notifications.tsx`, `services/push.ts` | ✔ центр уведомлений, Expo Push, переход по нажатию | — |
 | Wallet | `app/(student)/index.tsx`, `app/coins.tsx`, `app/shop.tsx` | ✔ баланс, история с источником начисления, траты | — |
@@ -173,7 +173,7 @@ ITadis/
 | Mobile | React Native, Expo, TypeScript, Expo Router, Zustand, TanStack Query, Axios, RHF, Zod, Reanimated, SecureStore, Notifications | Всё перечисленное, включая `expo-notifications`; Expo SDK 58, RN 0.88, React 19.3 | Соответствует; доставка push проверяется на физическом устройстве |
 | Backend | NestJS, TypeScript, PostgreSQL, Prisma, Redis, Socket.IO, JWT | **NestJS 12** (ядро, auth, users, RBAC), TypeScript, PostgreSQL, Prisma 6, Socket.IO, JWT, Zod, Swagger; 10 доменов ещё Express-роутеры; Redis заявлен в compose, но код использует in-memory кеш | Частично: миграция модулей продолжается, Redis не подключён |
 | Админ-панель | React, TypeScript, Vite, React Router, TanStack Query | React 19, Vite 7, React Router 7, TanStack Query 5, Axios | Соответствует |
-| Видео | LiveKit, WebRTC, LiveKit React Native SDK | LiveKit Server (compose), `livekit-server-sdk`-совместимая подпись токенов, `@livekit/react-native` 3.1 + `react-native-webrtc` | Работает в development build, не в Expo Go |
+| Видео | WebRTC, видеосервис | LiveDigital (Moodhood API): комнаты и облачная запись на стороне провайдера, ссылка на комнату открывается в браузере (`expo-web-browser`) | Работает в Expo Go, нативный WebRTC-модуль не нужен |
 | Тесты | Unit / Integration / E2E | Vitest: 28 unit-тестов | Integration/E2E отсутствуют |
 
 ### Переход на NestJS: текущее состояние
@@ -215,13 +215,12 @@ HTTP-сервер из `src/legacy-routers.ts`, используют тот же
                │          │─────────────────▶│  Redis 7         │
                │          │                  │  (зарезервирован)│
                ▼          ▼                  └──────────────────┘
-     ┌──────────────┐  ┌──────────────────┐   ┌──────────────────┐
-     │ LiveKit SFU  │  │ LiveKit Egress   │──▶│ S3-хранилище     │
-     │ WebRTC       │  │ запись занятий   │   │ записей          │
-     └──────────────┘  └──────────────────┘   └──────────────────┘
-               ▲
-               │ вебхуки (подпись + хеш тела)
-          Backend /api/video/webhooks/livekit
+     ┌──────────────────────────────────────────────┐
+     │ LiveDigital (облако)                         │
+     │ комнаты, WebRTC, облачная запись занятий     │
+     └──────────────────┬───────────────────────────┘
+                        │ вебхуки (HMAC-SHA256)
+          Backend /api/video/webhooks/livedigital
 ```
 
 ## 5. Backend
@@ -236,7 +235,7 @@ HTTP-сервер из `src/legacy-routers.ts`, используют тот же
 | Legacy-слой | `src/legacy-routers.ts`, `src/modules/*/*.routes.ts` | Express-роутеры ещё не перенесённых доменов, монтируются в тот же сервер |
 | Конфигурация | `src/config/env.ts` | zod-схема переменных окружения, значения по умолчанию для разработки |
 | Маршруты | `src/nest/modules/*/*.controller.ts`, `src/modules/*/*.routes.ts` | HTTP-контракт, проверка ролей и владения, валидация Zod, вызов Prisma |
-| Домен | `src/modules/*/*.service.ts`, `grading.ts`, `evaluate.ts`, `livekit.ts` | Переиспользуемая бизнес-логика: сессии, подсчёт баллов, достижения, токены LiveKit |
+| Домен | `src/modules/*/*.service.ts`, `grading.ts`, `evaluate.ts`, `livedigital.ts` | Переиспользуемая бизнес-логика: сессии, подсчёт баллов, достижения, комнаты и записи LiveDigital |
 | Доступ к данным | `src/lib/prisma.ts` | Единственный экземпляр `PrismaClient` |
 | Инфраструктура | `src/lib/{security,errors,audit,mailer}.ts`, `src/realtime.ts` | Хеши/JWT, единый формат ошибок, аудит, почта, Socket.IO |
 | Документация API | `src/docs/openapi.ts` | OpenAPI 3 для `/docs` |
@@ -270,7 +269,7 @@ Nest-модуль — контроллер + сервис + `@Module`. Legacy-м
 | `schedule` (Nest) | `src/nest/modules/schedule/*` | занятия в периоде, создание с проверкой пересечений | все / TEACHER |
 | `homework` | `homework.routes.ts` | список и детали заданий, отправка работы | STUDENT |
 | `tests` | `tests.routes.ts`, `grading.ts` | тесты, попытки, серверная проверка, результаты | STUDENT / TEACHER |
-| `video` | `video.routes.ts`, `livekit.ts` | комнаты, токены, посещаемость, запись, вебхуки | все / TEACHER |
+| `video` | `video.routes.ts`, `livedigital.ts` | комнаты, ссылки на вход, посещаемость, запись, вебхуки | все / TEACHER |
 | `messages` | `messages.routes.ts` | диалоги, сообщения, прочтение, жалобы | все |
 | `notifications` | `notifications.routes.ts` | центр уведомлений | все |
 | `coins` | `coins.routes.ts` | баланс, история, начисление | все / TEACHER |
@@ -359,16 +358,16 @@ Socket.IO поднимается на том же HTTP-сервере (`src/real
 ### 5.7 Видеозанятия
 
 1. Преподаватель создаёт комнату для занятия: `POST /api/video/rooms` → проверка доступа к занятию →
-   `VideoRoom` с уникальным `roomName` (только после успешного ответа провайдера).
-2. Ученик запрашивает токен: `POST /api/video/rooms/join` → проверка окна доступа и зачисления →
-   короткоживущий JWT LiveKit с `roomJoin`, правами публикации и метаданными пользователя.
+   комната в пространстве LiveDigital → `VideoRoom` с `providerRoomId` (только после ответа провайдера).
+2. Ученик запрашивает вход: `POST /api/video/rooms/join` → проверка окна доступа и зачисления →
+   одноразовая ссылка `generate-access` под конкретного пользователя и роль (до 6 часов).
 3. Посещаемость: вход создаёт `Attendance` (или обновляет `leftAt = null`), выход закрывает интервал и
    добавляет `durationSeconds`; повторные подключения суммируются.
-4. Запись: `POST /rooms/:id/recording/start|stop` → LiveKit Egress → `VideoRecording`; по вебхуку
-   `egress_ended` записывается URL. Без S3-конфигурации возвращается 503 с инструкцией.
-5. Вебхуки: `/api/video/webhooks/livekit` смонтирован **до** `express.json` с `express.raw`, чтобы проверить
-   подпись и хеш тела; без валидной подписи запрос отклоняется.
-6. Секреты LiveKit живут только в env сервера. Мобильное приложение получает лишь токен и URL.
+4. Запись: `POST /rooms/:id/recording/start|stop` → облачная запись LiveDigital → `VideoRecording`; ссылка
+   на скачивание запрашивается у провайдера по требованию (живёт 24 часа).
+5. Вебхуки: `/api/video/webhooks/livedigital` смонтирован **до** `express.json` с `express.raw`, чтобы проверить
+   HMAC-SHA256 подпись тела; без валидной подписи запрос отклоняется.
+6. Персональный токен LiveDigital живёт только в env сервера. Клиент получает лишь ссылку на комнату.
 
 ### 5.8 Экономика: монеты, достижения, магазин
 
@@ -450,9 +449,9 @@ Socket.IO поднимается на том же HTTP-сервере (`src/real
 
 ### 6.5 Ограничения платформы
 
-`@livekit/react-native` — нативные модули WebRTC. Видеозвонки работают только в development/production
-build (`npx expo run:android`, `npx expo run:ios`, EAS Build), не в Expo Go. В Expo Go экран занятия
-показывает объяснение, а не падает.
+Видеозанятия идут в LiveDigital: приложение получает ссылку на комнату и открывает её через
+`expo-web-browser`, поэтому нативные WebRTC-модули не нужны и звонки работают в Expo Go. Камера,
+микрофон и демонстрация экрана включаются в интерфейсе LiveDigital.
 
 ## 7. Административная панель
 
@@ -469,10 +468,10 @@ build (`npx expo run:android`, `npx expo run:ios`, EAS Build), не в Expo Go. 
 
 | Окружение | Состав |
 | --- | --- |
-| Локальная разработка | PostgreSQL и Redis в Docker; backend `npm run dev`; Expo dev server; admin `npm run dev` (порт 5174); LiveKit в Docker (`--dev`) |
-| Production (цель) | nginx (TLS, статика admin и landing, прокси `/api` и WebSocket), backend в контейнере, managed PostgreSQL, Redis, LiveKit + Egress, S3-совместимое хранилище записей |
+| Локальная разработка | PostgreSQL и Redis в Docker; backend `npm run dev`; Expo dev server; admin `npm run dev` (порт 5174); видео — облако LiveDigital |
+| Production (цель) | nginx (TLS, статика admin и landing, прокси `/api` и WebSocket), backend в контейнере, managed PostgreSQL, Redis, LiveDigital (внешний сервис) |
 
-Порты по умолчанию: backend 4000, admin 5174, Expo 8081, PostgreSQL 5432, Redis 6379, LiveKit 7880/7881/7882.
+Порты по умолчанию: backend 4000, admin 5174, Expo 8081, PostgreSQL 5432, Redis 6379.
 
 CORS: `APP_ORIGIN` задаёт единственный разрешённый origin; для мобильного приложения это не ограничение
 (нативные запросы не проходят CORS), но для admin-web origin нужно указать точно.

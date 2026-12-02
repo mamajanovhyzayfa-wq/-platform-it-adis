@@ -38,9 +38,17 @@ export default function AdminHome() {
       <Card>
         <Text style={styles.cardTitle}>Веб-панель</Text>
         <Text style={styles.muted}>
-          Полная административная панель (роли, аудит, аналитика) — следующий этап. Сейчас в API доступны журнал аудита и
-          управление монетами на серверной стороне.
+          Роли, аудит, аналитика, модерация магазина и подтверждение оплат — в отдельном веб-приложении admin-web. В
+          мобильном приложении доступны сводка и быстрые действия.
         </Text>
+        {process.env.EXPO_PUBLIC_ADMIN_URL ? (
+          <Button
+            title="Открыть веб-панель"
+            variant="secondary"
+            style={{ marginTop: spacing.md }}
+            onPress={() => void Linking.openURL(process.env.EXPO_PUBLIC_ADMIN_URL as string)}
+          />
+        ) : null}
       </Card>
 
       <Button title="Выйти" variant="danger" onPress={() => void logout()} />

@@ -486,10 +486,8 @@ export interface TestSubmitResult {
 export interface VideoJoinInfo {
   roomId: string
   roomName: string
-  url: string
-  token: string
+  joinUrl: string
   expiresAt: string
-  canPublish: boolean
   isModerator: boolean
   schedule: { id: string; title: string; startsAt: string; endsAt: string }
   course: { id: string; title: string }
@@ -849,7 +847,7 @@ export const api = {
   awardCoins: (payload: { studentId: string; amount: number; reason: string }) =>
     http.post('/coins/award', payload).then((r) => r.data),
 
-  videoStatus: () => http.get<{ enabled: boolean; recording: boolean }>('/video/status').then((r) => r.data),
+  videoStatus: () => http.get<{ enabled: boolean; recording: boolean; provider: string }>('/video/status').then((r) => r.data),
   videoJoin: (scheduleId: string) =>
     http.post<VideoJoinInfo>('/video/rooms/join', { scheduleId }).then((r) => r.data),
   videoLeave: (roomId: string) => http.post(`/video/rooms/${roomId}/leave`).then((r) => r.data),

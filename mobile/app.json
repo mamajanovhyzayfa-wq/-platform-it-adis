@@ -27,7 +27,6 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "@livekit/react-native-expo-plugin",
       [
         "expo-splash-screen",
         {

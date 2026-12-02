@@ -43,3 +43,9 @@ mobile/credentials/
 
 # Локальные ключи деплоя
 .deploy/
+
+# Артефакты локальных проверок и отладочные материалы
+.tmp/
+artifacts/
+screenshots/
+apps/

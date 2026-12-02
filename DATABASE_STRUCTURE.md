@@ -292,12 +292,14 @@ PostgreSQL 16 + Prisma ORM. Схема — `backend/prisma/schema.prisma` (**49 
 ### VideoRoom
 
 `id`, `scheduleId` **unique** (FK, `Cascade`) — одна комната на занятие,
-`provider` (default `livekit`), `roomName` **unique**, `createdById` (FK → User),
-`status` (`RoomStatus`, default `CREATED`), `startedAt?`, `endedAt?`, `recordingUrl?`, `createdAt`.
+`provider` (default `livedigital`), `roomName` **unique**, `providerRoomId` **unique** (ID комнаты в
+пространстве LiveDigital), `createdById` (FK → User), `status` (`RoomStatus`, default `CREATED`),
+`startedAt?`, `endedAt?`, `recordingUrl?`, `createdAt`.
 
 ### VideoRecording
 
-`id`, `roomId` (FK, `Cascade`), `egressId` **unique** (идемпотентность вебхуков), `status`
+`id`, `roomId` (FK, `Cascade`), `providerRecordId` **unique** (ID облачной записи LiveDigital,
+идемпотентность вебхуков), `status`
 (default `STARTING`), `url?`, `startedById`, `startedAt`, `endedAt?`. Индекс `(roomId, startedAt)`.
 
 ### Attendance
@@ -456,8 +458,8 @@ User ─1:N─ Notification / AuditLog / AiRequest
 | `HomeworkSubmission` | `(homeworkId, studentId, attempt)`, `idempotencyKey` | версии и идемпотентность |
 | `HomeworkReview` | `submissionId` | одно ревью на сдачу |
 | `TestAnswer` | `(attemptId, questionId)` | один ответ на вопрос |
-| `VideoRoom` | `scheduleId`, `roomName` | одна комната на занятие |
-| `VideoRecording` | `egressId` | идемпотентность вебхуков |
+| `VideoRoom` | `scheduleId`, `roomName`, `providerRoomId` | одна комната на занятие |
+| `VideoRecording` | `providerRecordId` | идемпотентность вебхуков |
 | `Attendance` | `(scheduleId, userId)` | агрегированная посещаемость |
 | `ConversationParticipant` | `(conversationId, userId)` | уникальное участие |
 | `UserAchievement` | `(userId, achievementId)` | однократная выдача |
@@ -534,7 +536,7 @@ Prisma не выражает часть бизнес-правил, поэтом�
 7. **Вход в комнату занятия:** `Attendance.upsert` + `awardCoins` за посещение.
 6. **Удаление аккаунта:** обезличивание `User` + удаление профиля + отзыв сессий и устройств.
 
-Защита от повторов: уникальные ключи (`idempotencyKey`, `egressId`, `(userId, achievementId)`),
+Защита от повторов: уникальные ключи (`idempotencyKey`, `providerRecordId`, `(userId, achievementId)`),
 проверка статуса перед операцией, вебхуки проверяются по подписи и обрабатываются идемпотентно.
 
 Уровень изоляции — по умолчанию PostgreSQL (`READ COMMITTED`); для денежных операций используются
@@ -550,7 +552,7 @@ Prisma не выражает часть бизнес-правил, поэтом�
 | Модели `Student`, `Teacher`, `Parent`, `ParentStudentLink` | Отсутствуют. Роль и связи выражены через `User.role`, `CourseEnrollment`, `Course.teacherId`. Родительский доступ требует новых таблиц и роли `PARENT` |
 | Отдельная модель `Role` | Нет: роль — enum `RoleName`; `Permission`/`RolePermission` есть |
 | `UserDevice.pushToken` + push | Реализовано: токен устройства, Expo Push API, удаление недействительных токенов |
-| Запись занятий | `VideoRecording` есть, URL заполняется вебхуком Egress |
+| Запись занятий | `VideoRecording` есть, статус обновляется вебхуками LiveDigital |
 | Магазин: статус «Подготовлена» | В `ShopOrderStatus` нет отдельного значения (`APPROVED` покрывает подготовку) |
 | Категории магазина | Строка `ShopProduct.category`, без справочника |
 | Файлы/вложения | Загрузка на локальный диск (`modules/uploads`, `UPLOADS_DIR`) и JSON-ссылки; таблицы файлов и объектного хранилища нет |

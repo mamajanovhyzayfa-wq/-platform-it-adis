@@ -1,95 +1,136 @@
-import { useEffect, useState } from 'react'
-import { Alert, Platform, StyleSheet, Text, View } from 'react-native'
-import Constants from 'expo-constants'
+import { useState } from 'react'
+import { Alert, StyleSheet, Text, View } from 'react-native'
+import * as WebBrowser from 'expo-web-browser'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Track } from 'livekit-client'
 import { api, type VideoJoinInfo } from '@/api/api'
 import { Badge, Button, Card, Loader, Screen, Title } from '@/components/ui'
 import { colors, spacing, typography } from '@/theme'
 
-declare function require(moduleName: string): unknown
-
-type LiveKitSdk = typeof import('@livekit/react-native')
-
-let sdkCache: LiveKitSdk | null | undefined
-
 /**
- * LiveKit содержит нативные WebRTC-модули: в Expo Go их нет.
- * Модуль подключается лениво, чтобы отсутствие нативной сборки не ломало запуск приложения.
+ * Занятие проходит в LiveDigital: сервер выдаёт одноразовую ссылку на комнату,
+ * приложение открывает её в системном браузере. Нативных медиамодулей не нужно,
+ * поэтому экран работает и в Expo Go.
  */
-function getLiveKit(): LiveKitSdk | null {
-  if (sdkCache !== undefined) return sdkCache
-
-  if (Constants.executionEnvironment === 'storeClient') {
-    sdkCache = null
-    return null
-  }
-
-  try {
-    const sdk = require('@livekit/react-native') as LiveKitSdk
-    if (Platform.OS !== 'web') sdk.registerGlobals()
-    sdkCache = sdk
-  } catch (error) {
-    console.warn('[video] LiveKit недоступен в этой сборке', error)
-    sdkCache = null
-  }
-
-  return sdkCache
-}
-
 export default function VideoScreen() {
   const { scheduleId } = useLocalSearchParams<{ scheduleId: string }>()
   const [connection, setConnection] = useState<VideoJoinInfo | null>(null)
+  const [recordingId, setRecordingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const sdk = getLiveKit()
+  const [busy, setBusy] = useState(false)
+  const queryClient = useQueryClient()
 
   const statusQuery = useQuery({ queryKey: ['video-status'], queryFn: api.videoStatus })
   const join = useMutation({
     mutationFn: () => api.videoJoin(String(scheduleId)),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       setError(null)
       setConnection(data)
+      await openRoom(data.joinUrl)
     },
     onError: (mutationError) => setError(readError(mutationError, 'Не удалось подключиться к занятию')),
   })
   const leave = useMutation({ mutationFn: (roomId: string) => api.videoLeave(roomId) })
 
+  const openRoom = async (url: string) => {
+    try {
+      await WebBrowser.openBrowserAsync(url)
+    } catch (browserError) {
+      setError(readError(browserError, 'Не удалось открыть комнату занятия'))
+    }
+  }
+
   const handleExit = async () => {
     if (connection) await leave.mutateAsync(connection.roomId).catch(() => undefined)
     setConnection(null)
+    setRecordingId(null)
     router.back()
   }
 
-  if (!sdk) {
-    return (
-      <Screen>
-        <Title>Онлайн-занятие</Title>
-        <Card>
-          <Text style={styles.cardTitle}>Нужна development-сборка</Text>
-          <Text style={styles.muted}>
-            Видеосвязь работает на нативных модулях WebRTC, которых нет в Expo Go. Соберите приложение командой
-            «npx expo run:android» (или development-сборку EAS) — после этого занятие откроется прямо в приложении.
-          </Text>
-        </Card>
-      </Screen>
-    )
+  const toggleRecording = async () => {
+    if (!connection) return
+    setBusy(true)
+    try {
+      if (recordingId) {
+        await api.videoStopRecording(connection.roomId, recordingId)
+        setRecordingId(null)
+        Alert.alert('Запись остановлена', 'Ссылка на запись появится после обработки на стороне LiveDigital.')
+      } else {
+        const recording = await api.videoStartRecording(connection.roomId)
+        setRecordingId(recording.id)
+        Alert.alert('Запись началась', 'Предупредите участников: запись ведётся в облаке LiveDigital.')
+      }
+    } catch (recordingError) {
+      Alert.alert('Запись недоступна', readError(recordingError, 'Не удалось управлять записью'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const endLesson = () => {
+    if (!connection) return
+    Alert.alert('Завершить занятие?', 'Участники будут отключены, посещаемость сохранится.', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Завершить',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await api.videoEnd(connection.roomId)
+            void queryClient.invalidateQueries({ queryKey: ['schedule'] })
+            setRecordingId(null)
+            setConnection(null)
+            router.back()
+          } catch (endError) {
+            Alert.alert('Ошибка', readError(endError, 'Не удалось завершить занятие'))
+          }
+        },
+      },
+    ])
   }
 
   if (connection) {
-    const Room = sdk.LiveKitRoom
     return (
-      <Room
-        serverUrl={connection.url}
-        token={connection.token}
-        audio
-        video
-        connect
-        onError={(roomError: Error) => setError(roomError.message)}
-        onDisconnected={() => setConnection(null)}
-      >
-        <RoomView sdk={sdk} info={connection} onExit={() => void handleExit()} />
-      </Room>
+      <Screen>
+        <Title>{connection.schedule.title}</Title>
+        <Card>
+          <Text style={styles.cardTitle}>Занятие открыто в браузере</Text>
+          <Text style={styles.muted}>
+            Комната LiveDigital работает в отдельном окне браузера. Камера, микрофон и демонстрация экрана включаются
+            там же. Вернитесь в приложение, чтобы завершить занятие или управлять записью.
+          </Text>
+          <View style={styles.row}>
+            <Badge label={connection.course.title} tone="neutral" />
+            <Badge label={connection.isModerator ? 'Преподаватель' : 'Ученик'} tone="primary" />
+            {recordingId ? <Badge label="● Идёт запись" tone="danger" /> : null}
+          </View>
+          <Text style={styles.muted}>
+            {connection.teacher} · {formatWindow(connection.schedule.startsAt, connection.schedule.endsAt)}
+          </Text>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <Button
+            title="Открыть занятие снова"
+            onPress={() => void openRoom(connection.joinUrl)}
+            style={{ marginTop: spacing.md }}
+          />
+        </Card>
+
+        {connection.isModerator ? (
+          <Card>
+            <Text style={styles.cardTitle}>Управление занятием</Text>
+            <Button
+              title={recordingId ? 'Остановить запись' : 'Начать запись'}
+              variant="secondary"
+              onPress={() => void toggleRecording()}
+              disabled={busy}
+              style={{ marginTop: spacing.sm }}
+            />
+            <Button title="Завершить занятие" variant="secondary" onPress={endLesson} style={{ marginTop: spacing.sm }} />
+          </Card>
+        ) : null}
+
+        <Button title="Выйти" onPress={() => void handleExit()} style={{ marginTop: spacing.sm }} />
+      </Screen>
     )
   }
 
@@ -103,8 +144,8 @@ export default function VideoScreen() {
         <Card>
           <Text style={styles.cardTitle}>Видеозанятия ещё не подключены</Text>
           <Text style={styles.muted}>
-            Сервер не настроен на работу с LiveKit. Администратору нужно задать LIVEKIT_URL, LIVEKIT_API_KEY и
-            LIVEKIT_API_SECRET, после чего занятия станут доступны без обновления приложения.
+            Сервер не настроен на работу с LiveDigital. Администратору нужно задать LIVEDIGITAL_PERSONAL_TOKEN и
+            LIVEDIGITAL_SPACE_ID, после чего занятия станут доступны без обновления приложения.
           </Text>
         </Card>
       ) : null}
@@ -113,8 +154,8 @@ export default function VideoScreen() {
         <Card>
           <Text style={styles.cardTitle}>Проверка перед подключением</Text>
           <Text style={styles.muted}>
-            Приложение запросит доступ к камере и микрофону при входе. Микрофон и камеру можно выключить в любой момент
-            на экране занятия.
+            Приложение откроет комнату LiveDigital в браузере. Камеру и микрофон можно выключить в любой момент на
+            экране занятия, разрешение браузер спросит при входе.
           </Text>
           <View style={styles.row}>
             <Badge label="Камера" tone="primary" />
@@ -134,167 +175,10 @@ export default function VideoScreen() {
   )
 }
 
-function RoomView({ sdk, info, onExit }: { sdk: LiveKitSdk; info: VideoJoinInfo; onExit: () => void }) {
-  const room = sdk.useRoomContext()
-  const participants = sdk.useParticipants()
-  const cameraTracks = sdk.useTracks([{ source: Track.Source.Camera, withPlaceholder: true }])
-  const VideoTrack = sdk.VideoTrack
-  const [cameraOn, setCameraOn] = useState(true)
-  const [microphoneOn, setMicrophoneOn] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [recordingId, setRecordingId] = useState<string | null>(null)
-  const queryClient = useQueryClient()
-
-  useEffect(() => {
-    void sdk.AudioSession.startAudioSession()
-    return () => {
-      void sdk.AudioSession.stopAudioSession()
-    }
-  }, [sdk])
-
-  const toggleCamera = async () => {
-    setBusy(true)
-    try {
-      await room.localParticipant.setCameraEnabled(!cameraOn)
-      setCameraOn((value) => !value)
-    } catch (error) {
-      Alert.alert('Камера недоступна', readError(error, 'Не удалось переключить камеру'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const toggleMicrophone = async () => {
-    setBusy(true)
-    try {
-      await room.localParticipant.setMicrophoneEnabled(!microphoneOn)
-      setMicrophoneOn((value) => !value)
-    } catch (error) {
-      Alert.alert('Микрофон недоступен', readError(error, 'Не удалось переключить микрофон'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const flipCamera = async () => {
-    try {
-      const switched = await room.switchActiveDevice('videoinput', '')
-      if (switched === false) {
-        Alert.alert('Переключение недоступно', 'На этом устройстве нет второй камеры')
-      }
-    } catch (error) {
-      Alert.alert('Переключение недоступно', readError(error, 'Не удалось переключить камеру'))
-    }
-  }
-
-  const endLesson = () => {
-    Alert.alert('Завершить занятие?', 'Участники будут отключены, посещаемость сохранится.', [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Завершить',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await api.videoEnd(info.roomId)
-            void queryClient.invalidateQueries({ queryKey: ['schedule'] })
-            await room.disconnect()
-            onExit()
-          } catch (error) {
-            Alert.alert('Ошибка', readError(error, 'Не удалось завершить занятие'))
-          }
-        },
-      },
-    ])
-  }
-
-  const toggleRecording = async () => {
-    setBusy(true)
-    try {
-      if (recordingId) {
-        await api.videoStopRecording(info.roomId, recordingId)
-        setRecordingId(null)
-        Alert.alert('Запись остановлена', 'Ссылка появится после обработки записи на сервере.')
-      } else {
-        const recording = await api.videoStartRecording(info.roomId)
-        setRecordingId(recording.id)
-        Alert.alert('Запись началась', 'Предупредите участников: запись ведётся на стороне сервера.')
-      }
-    } catch (error) {
-      Alert.alert('Запись недоступна', readError(error, 'Не удалось управлять записью'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <View style={styles.room}>
-      <View style={styles.header}>
-        <Text style={styles.roomTitle} numberOfLines={1}>
-          {info.schedule.title}
-        </Text>
-        <Text style={styles.roomSubtitle}>
-          {info.course.title} · {info.teacher} · {participants.length} участн.
-        </Text>
-        {recordingId ? <Badge label="● Идёт запись" tone="danger" /> : null}
-      </View>
-
-      <View style={styles.grid}>
-        {cameraTracks.length === 0 ? (
-          <View style={styles.placeholder}>
-            <Text style={styles.placeholderText}>Камеры выключены</Text>
-          </View>
-        ) : (
-          cameraTracks.filter(sdk.isTrackReference).map((trackRef) => (
-            <View key={trackRef.participant.identity} style={styles.tile}>
-              <VideoTrack trackRef={trackRef} style={styles.video} objectFit="cover" />
-              <Text style={styles.tileName} numberOfLines={1}>
-                {trackRef.participant.name || trackRef.participant.identity}
-              </Text>
-            </View>
-          ))
-        )}
-      </View>
-
-      <View style={styles.participants}>
-        <Text style={styles.muted}>
-          Участники: {participants.map((item) => item.name || item.identity).join(', ')}
-        </Text>
-      </View>
-
-      <View style={styles.controls}>
-        <Button
-          title={microphoneOn ? 'Микрофон вкл.' : 'Микрофон выкл.'}
-          variant={microphoneOn ? 'secondary' : 'primary'}
-          onPress={() => void toggleMicrophone()}
-          disabled={busy}
-          style={styles.control}
-        />
-        <Button
-          title={cameraOn ? 'Камера вкл.' : 'Камера выкл.'}
-          variant={cameraOn ? 'secondary' : 'primary'}
-          onPress={() => void toggleCamera()}
-          disabled={busy}
-          style={styles.control}
-        />
-        <Button title="Сменить камеру" variant="secondary" onPress={() => void flipCamera()} style={styles.control} />
-      </View>
-
-      {info.isModerator ? (
-        <View style={styles.controls}>
-          <Button
-            title={recordingId ? 'Остановить запись' : 'Начать запись'}
-            variant="secondary"
-            onPress={() => void toggleRecording()}
-            disabled={busy}
-            style={styles.control}
-          />
-          <Button title="Завершить занятие" variant="secondary" onPress={endLesson} style={styles.control} />
-        </View>
-      ) : null}
-
-      <Button title="Выйти" onPress={onExit} style={{ marginTop: spacing.sm }} />
-    </View>
-  )
+function formatWindow(startsAt: string, endsAt: string): string {
+  const format = (value: string) =>
+    new Date(value).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  return `${format(startsAt)}–${format(endsAt)}`
 }
 
 function readError(error: unknown, fallback: string): string {
@@ -309,30 +193,7 @@ function readError(error: unknown, fallback: string): string {
 
 const styles = StyleSheet.create({
   cardTitle: { fontSize: typography.h2, fontWeight: '700', color: colors.text },
-  muted: { fontSize: typography.caption, color: colors.textMuted },
+  muted: { fontSize: typography.caption, color: colors.textMuted, marginTop: spacing.xs },
   row: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.sm, flexWrap: 'wrap' },
   error: { color: colors.danger, fontSize: typography.caption, marginTop: spacing.sm },
-  room: { flex: 1, backgroundColor: colors.background, padding: spacing.md, gap: spacing.sm },
-  header: { gap: 2 },
-  roomTitle: { fontSize: typography.h1, fontWeight: '700', color: colors.text },
-  roomSubtitle: { fontSize: typography.caption, color: colors.textMuted },
-  grid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  tile: { width: '49%', aspectRatio: 3 / 4, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.card },
-  video: { flex: 1, backgroundColor: '#111' },
-  tileName: {
-    position: 'absolute',
-    bottom: 4,
-    left: 6,
-    right: 6,
-    color: colors.white,
-    fontSize: typography.tiny,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    borderRadius: 6,
-    paddingHorizontal: 4,
-  },
-  placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderRadius: 16 },
-  placeholderText: { color: colors.textMuted },
-  participants: { minHeight: 32, justifyContent: 'center' },
-  controls: { flexDirection: 'row', gap: spacing.xs },
-  control: { flex: 1 },
 })

@@ -12,7 +12,7 @@
 - [5. Backend](#5-backend)
 - [6. Мобильное приложение](#6-мобильное-приложение)
 - [7. Административная панель](#7-административная-панель)
-- [8. LiveKit](#8-livekit)
+- [8. LiveDigital](#8-livedigital)
 - [9. Проверки перед коммитом](#9-проверки-перед-коммитом)
 - [10. Демо-аккаунты](#10-демо-аккаунты)
 - [11. Типовые проблемы](#11-типовые-проблемы)
@@ -33,8 +33,8 @@
 | Xcode | только macOS, для iOS | — |
 | EAS CLI | для сборок | — |
 
-Мобильное приложение можно запустить в Expo Go для большинства экранов, но **видеозвонки требуют
-development build** (`@livekit/react-native` — нативные модули).
+Мобильное приложение запускается в Expo Go: видеозанятия идут в LiveDigital и открываются в браузере
+(`expo-web-browser`), поэтому нативные WebRTC-модули не требуются.
 
 ## 2. Быстрый старт
 
@@ -43,8 +43,8 @@ development build** (`@livekit/react-native` — нативные модули).
 cp .env.example .env
 cp backend/.env.example backend/.env
 
-# 2. Инфраструктура (PostgreSQL, Redis, LiveKit)
-docker compose up -d postgres redis livekit
+# 2. Инфраструктура (PostgreSQL, Redis); видео — облако LiveDigital
+docker compose up -d postgres redis
 
 # 3. Backend
 cd backend
@@ -81,14 +81,13 @@ npm run dev
 | Лендинг (Vite) | 5173 |
 | PostgreSQL | 5432 |
 | Redis | 6379 |
-| LiveKit HTTP / RTC / UDP | 7880 / 7881 / 7882 |
 
 ## 3. Переменные окружения
 
 ### Корень `.env` (для docker compose)
 
 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `REDIS_PORT`, `BACKEND_PORT`,
-`LIVEKIT_*`. Значения по умолчанию работают для локальной разработки.
+`LIVEDIGITAL_*`. Значения по умолчанию работают для локальной разработки.
 
 ### `backend/.env`
 
@@ -110,9 +109,9 @@ JWT_REFRESH_SECRET="другой секрет, не короче 16 символ
 | `ACCESS_TOKEN_TTL` | срок access-токена (по умолчанию `15m`) | 15 минут |
 | `REFRESH_TOKEN_TTL_DAYS` | срок refresh (по умолчанию 30) | 30 дней |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | письма подтверждения и сброса | письмо пишется в лог (dev) |
-| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | видеозанятия | `/api/video/*` отвечает 503 |
-| `LIVEKIT_EGRESS_URL` | отдельный адрес Egress | используется `LIVEKIT_URL` |
-| `RECORDING_S3_*` | запись занятий | старт записи отвечает 503 |
+| `LIVEDIGITAL_PERSONAL_TOKEN`, `LIVEDIGITAL_SPACE_ID` | видеозанятия | `/api/video/*` отвечает 503 |
+| `LIVEDIGITAL_API_URL` | адрес API | облачный адрес LiveDigital |
+| `LIVEDIGITAL_WEBHOOK_SECRET` | проверка вебхуков | вебхуки отклоняются (`503`) |
 | `AI_DAILY_REQUEST_LIMIT` | задел для AI-модуля | модуль не реализован |
 
 `backend/src/config/env.ts` валидирует переменные через Zod при старте: при некорректном значении
@@ -236,7 +235,7 @@ Express-роутеры из `src/legacy-routers.ts`, graceful shutdown по `SIG
 - новый Express-модуль (если модуль ещё не перенесён) монтируется в `src/legacy-routers.ts`.
 
 Чистую логику (подсчёт баллов, политику паролей, подпись токенов) выносить в отдельный модуль и
-покрывать unit-тестом в `test/` — именно так устроены `grading.ts`, `security.ts`, `livekit.ts`.
+покрывать unit-тестом в `test/` — именно так устроены `grading.ts`, `security.ts`, `livedigital.ts`.
 
 ## 6. Мобильное приложение
 
@@ -245,7 +244,7 @@ cd mobile
 npm install
 npx expo start          # QR для Expo Go / выбор платформы
 npx expo start --web    # проверка в браузере (без нативных модулей)
-npx expo run:android    # development build с LiveKit
+npx expo run:android    # development build (не обязателен для видео)
 npx expo run:ios        # только macOS
 npx tsc --noEmit        # проверка типов
 ```
@@ -258,7 +257,7 @@ Expo Router: маршрут = файл в `src/app`. Группы `(auth)`, `(st
 
 - после изменения `app.json` или нативных зависимостей нужен перезапуск с `--clear` и новая
   development-сборка;
-- LiveKit в Expo Go не работает — это ожидаемое поведение, экран показывает объяснение;
+- видео открывается в браузере через LiveDigital, поэтому работает и в Expo Go;
 - `EXPO_PUBLIC_*` попадает в бандл: секретов там быть не должно;
 - тема и язык хранятся на устройстве; токены — только в `expo-secure-store`.
 
@@ -276,29 +275,26 @@ npm run preview
 Вход — пользователь с ролью `ADMIN`. Панель не заменяет серверную проверку: все `/api/admin/*`
 требуют роль на backend. При ошибке 403 панель показывает отказ, а не пустой экран.
 
-## 8. LiveKit
+## 8. LiveDigital
 
-Локальный сервер (ключи `devkey` / `secret`):
-
-```bash
-docker compose up -d livekit
-```
-
-`backend/.env`:
+Видеосвязь — облачный сервис, локальный контейнер не нужен. В личном кабинете LiveDigital
+(раздел «Интеграция») создайте пространство и персональный токен, затем заполните `backend/.env`:
 
 ```dotenv
-LIVEKIT_URL=ws://localhost:7880
-LIVEKIT_API_KEY=devkey
-LIVEKIT_API_SECRET=secret
+LIVEDIGITAL_API_URL=https://moodhood-api.livedigital.space/v1
+LIVEDIGITAL_PERSONAL_TOKEN=...
+LIVEDIGITAL_SPACE_ID=...
+LIVEDIGITAL_WEBHOOK_SECRET=...
 ```
 
-Проверка: `GET /api/video/status` должен вернуть `{ "enabled": true, "recording": false }`.
+Проверка: `GET /api/video/status` должен вернуть `{ "enabled": true, "recording": true }`.
 
-Для записи нужен LiveKit Egress и S3-совместимое хранилище (`RECORDING_S3_*`). В dev-режиме без них
-запись недоступна — это ожидаемо.
+Вебхук создаётся в личном кабинете (или через API `POST /spaces/:spaceId/webhook`) на адрес
+`https://<домен>/api/video/webhooks/livedigital`; его `secret` — это `LIVEDIGITAL_WEBHOOK_SECRET`.
+Запись занятий включена у провайдера, отдельное S3-хранилище больше не нужно.
 
-Для телефона в локальной сети `ws://localhost:7880` не подойдёт: укажите IP компьютера в
-`LIVEKIT_URL` и убедитесь, что порты 7880/TCP, 7881/TCP и 7882/UDP доступны.
+Комнату занятия создаёт преподаватель из приложения; ученикам выдаётся одноразовая ссылка на 6 часов,
+которая открывается в браузере.
 
 ## 9. Проверки перед коммитом
 
@@ -367,8 +363,9 @@ DATABASE_URL="postgresql://itadis:itadis@localhost:5432/itadis?schema=public" np
 | `Unknown argument` / нет типов Prisma | не сгенерирован клиент | `npx prisma generate` |
 | Мобильное приложение не видит API | `localhost` на телефоне | указать IP компьютера в `EXPO_PUBLIC_API_URL` |
 | 401 после долгого простоя | истёк refresh/отозвана семья | войти заново; проверить часы устройства |
-| LiveKit: 503 | не заданы ключи | заполнить `LIVEKIT_*`, перезапустить backend |
-| Видео не подключается в Expo Go | нативные модули | `npx expo run:android` / EAS development build |
+| LiveDigital: 503 | не заданы токен/пространство | заполнить `LIVEDIGITAL_*`, перезапустить backend |
+| Вебхук LiveDigital: 401 | секрет не совпадает | сверить `LIVEDIGITAL_WEBHOOK_SECRET` с кабинетом |
+| Видео не открывается | браузер блокирует камеру | разрешить камеру и микрофон для домена LiveDigital |
 | CORS в админке | `APP_ORIGIN` не совпадает | указать точный origin панели в `backend/.env` |
 | Expo кеш после смены конфига | старый бандл | `npx expo start --clear` |
 | Порт занят | другой процесс | проверить `netstat`/`lsof`, сменить `PORT` |
@@ -398,5 +395,5 @@ DATABASE_URL="postgresql://itadis:itadis@localhost:5432/itadis?schema=public" np
 - В корне **нет git-репозитория**, а в `mobile/` есть вложенный `.git`. Перед первым общим коммитом
   нужно согласовать удаление вложенного репозитория и инициализацию корневого.
 - Не удалять чужие изменения и не использовать `git add -A`; коммитить только свои файлы.
-- Не коммитить `.env`, ключи LiveKit/S3/SMTP, токены и `node_modules`.
+- Не коммитить `.env`, токены LiveDigital/SMTP, секреты и `node_modules`.
 - После изменения схемы Prisma — новая миграция, а не правка уже применённой.
