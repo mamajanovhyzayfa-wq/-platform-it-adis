@@ -16,6 +16,8 @@ dist-ssr
 .env
 .env.*
 !.env.example
+# Публичный адрес API для прод-сборки лендинга (без секретов)
+!.env.production
 
 # expo
 .expo

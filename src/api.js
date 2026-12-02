@@ -66,10 +66,10 @@ async function request(
       if (!contentType.includes('application/json')) {
         console.error(
           `[api] ← ${response.status} ${response.statusText || ''} ${url}: ответ не JSON (${contentType || 'без content-type'}).`,
-          'Похоже, запрос не дошёл до backend: проверьте прокси /api на сайте и VITE_API_URL.',
+          `Похоже, запрос не дошёл до backend по адресу ${BASE}: проверьте VITE_API_URL в .env.production сборки.`,
         )
         throw new ApiError(
-          `Сервер ответил ${response.status} вместо JSON. Запрос не дошёл до API — проверьте прокси сайта.`,
+          `Сервер ответил ${response.status} вместо JSON. Запрос не дошёл до API — проверьте адрес API в сборке (VITE_API_URL).`,
           response.status,
         )
       }
@@ -88,7 +88,9 @@ async function request(
       throw new ApiError('Сервер не ответил за 15 секунд. Проверьте соединение и попробуйте снова.')
     }
     console.error(`[api] ← сетевая ошибка ${url}:`, error)
-    throw new ApiError('Не удалось связаться с сервером. Проверьте соединение и попробуйте снова.')
+    throw new ApiError(
+      `Не удалось связаться с сервером (${BASE}). Проверьте соединение и попробуйте снова.`,
+    )
   } finally {
     window.clearTimeout(timer)
   }

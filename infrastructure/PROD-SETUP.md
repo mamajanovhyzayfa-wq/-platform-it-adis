@@ -29,8 +29,9 @@ dig +short api.itadis.kg
 ```
 
 Домена нет? Используйте `nip.io` — он резолвит имя в зашитый IP, и HTTP-01 проходит:
-`api.178.95.255.37.nip.io`. Это рабочий, но публичный сервис: для продакшена лучше
-собственный поддомен.
+`178.95.255.37.nip.io`. Это рабочий, но публичный сервис: для продакшена лучше
+собственный поддомен. Именно это имя стоит по умолчанию в `.env.production` лендинга,
+поэтому оно же должно попасть в `API_DOMAIN` ниже.
 
 ## 2. Обновить код на сервере
 
@@ -59,7 +60,7 @@ cd /opt/itadis
 cd /opt/itadis
 cat > .env <<'EOF'
 # --- HTTPS ---
-API_DOMAIN=api.itadis.kg
+API_DOMAIN=178.95.255.37.nip.io
 APP_ORIGIN=https://platform-it-adis-nmtovk.freebuff.site
 
 # --- Сеть: наружу только Caddy ---
@@ -157,11 +158,11 @@ sudo ss -ltnp | grep -E ':(80|443|4000|5432|6379)\b'
 ## 6. Проверки (со своего компьютера, не с сервера)
 
 ```bash
-API=https://api.itadis.kg
+API=https://178.95.255.37.nip.io
 
 curl -fsS "$API/healthz"; echo
 curl -fsSI "$API/api/health" | grep -iE 'strict-transport-security|x-content-type|referrer-policy'
-curl -sS -o /dev/null -w 'http -> %{http_code}\n' "http://api.itadis.kg/api/health"   # 308
+curl -sS -o /dev/null -w 'http -> %{http_code}\n' "http://178.95.255.37.nip.io/api/health"   # 308
 
 # закрытые порты: ожидается refused / timeout
 nc -zv -w3 178.95.255.37 5432
@@ -179,13 +180,40 @@ curl -fsS -X POST "$API/api/auth/login" \
 
 Ожидается JSON с `accessToken`, а не HTML и не ошибка TLS.
 
-## 7. Переключить сайт на HTTPS-API
+## 7. Переключить лендинг на HTTPS-API (VITE_API_URL)
 
-Прокси сайта (`sites/worker.js`) сейчас по умолчанию ходит на `http://178.95.255.37.nip.io:4000`.
-После шага 6 задайте переменную сайта и переопубликуйте его:
+Лендинг больше не зависит от воркера-прокси: адрес API вшивается в сборку из
+`.env.production` (`VITE_API_URL=https://178.95.255.37.nip.io/api`). Поэтому статическая
+публикация сайта (кнопка «Publish» в панели, которая подкладывает воркер-заглушку без
+`/api`) вход и заявки не ломает — запросы идут сразу на HTTPS-домен Caddy.
 
-- Sites → проект `platform-it-adis` → Settings → переменные: `API_ORIGIN=https://api.itadis.kg`
-- затем деплой сайта (это можно поручить агенту: «передеплой сайт с API_ORIGIN=…»).
+Порядок важен: сначала поднять HTTPS-API (шаги 1–6), только потом пересобирать сайт.
+Пока `https://178.95.255.37.nip.io/healthz` не отвечает, не публикуйте лендинг заново:
+текущая сборка в `main` уже ходит на этот адрес, и без него вход и заявки отдадут сетевую ошибку.
+
+```bash
+# с любого компьютера: API должен ответить JSON, а не ошибку TLS
+curl -fsS https://178.95.255.37.nip.io/healthz; echo
+curl -sS -o /dev/null -w 'preflight -> %{http_code}\n' -X OPTIONS \
+  https://178.95.255.37.nip.io/api/auth/login \
+  -H 'Origin: https://platform-it-adis-nmtovk.freebuff.site' \
+  -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: content-type'   # ожидается 204
+```
+
+Когда оба ответа в порядке — пересоберите и переопубликуйте лендинг (`npm run build`
+читает `.env.production`, затем деплой сайта с `freebuff.sites.json`). Это можно поручить
+агенту: «передеплой лендинг после HTTPS-API».
+
+Сменить домен API: отредактировать `VITE_API_URL` в `.env.production`, `npm run build`,
+передеплой. Если у API появится собственный поддомен, заодно обновите `API_DOMAIN` в `.env`
+на сервере и перезапустите Caddy.
+
+Воркер `sites/worker.js` остаётся как аварийный вариант: он проксирует `/api`, `/uploads`
+на `API_ORIGIN` (по умолчанию `http://178.95.255.37.nip.io:4000`). Он нужен только пока
+`VITE_API_URL` пуст, то есть для сборки по умолчанию без `.env.production`.
+
+После переключения порт 4000 можно закрыть окончательно (шаг 4): лендингу он больше не нужен.
 
 ## 8. Сменить пароль PostgreSQL (рекомендуется)
 
@@ -221,7 +249,8 @@ docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml u
 
 | Что видно | Причина | Где чинить |
 |---|---|---|
-| `405` на `POST /api/auth/login` и `/api/applications`, в ответе HTML лендинга | сайт опубликован как статика, без воркера-прокси `sites/worker.js` | переопубликовать сайт с `freebuff.sites.json` (там `entrypoint: worker.js`) |
+| `405` на `POST /api/auth/login` и `/api/applications`, в ответе HTML лендинга | сборка без `VITE_API_URL` (нет `.env.production`) и сайт опубликован без воркера-прокси `sites/worker.js` | `npm run build` с актуальным `.env.production` и передеплой с `freebuff.sites.json` |
+| `Failed to fetch` / `ERR_CONNECTION_REFUSED` на `https://178.95.255.37.nip.io/api/...` | HTTPS-API ещё не поднят: Caddy не запущен, порт 443 закрыт или нет сертификата | шаги 1–6: `up -d --build` с `API_DOMAIN`, открыть 80/443, проверить `curl https://…/healthz` |
 | `404` на `/api/applications` | на сервере работает старый образ без модуля заявок | `git pull` + `up -d --build backend` |
 | `401 «Неверный email/телефон или пароль»` на `student@itadis.com` | сид не выполнен на боевой БД (или другой `DATABASE_URL`) | `node prisma/seed.ts` в контейнере backend |
 | `CORS`/`Failed to fetch`, `ACAO: http://localhost:8081` | в `.env` сервера неверный `APP_ORIGIN` | задать `APP_ORIGIN=https://platform-it-adis-nmtovk.freebuff.site` и перезапустить backend |
