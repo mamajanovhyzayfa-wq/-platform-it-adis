@@ -1,0 +1,11 @@
+{
+  "entrypoint": "sites/gateway-worker.js",
+  "compatibilityDate": "2026-10-01",
+  "modules": [
+    {
+      "name": "sites/gateway-worker.js",
+      "type": "esm",
+      "path": "./sites/gateway-worker.js"
+    }
+  ]
+}
