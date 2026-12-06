@@ -16,8 +16,8 @@
 // Адрес боевого API. Голый IP воркер использовать не может: Cloudflare
 // отвечает на такой upstream `403 error code: 1003` (direct IP access not
 // allowed), поэтому берём домен nip.io, который резолвится в тот же
-// 178.95.255.37. Порт 4000 открыт наружу и отвечает напрямую.
-const DEFAULT_API_ORIGIN = 'http://178.95.255.37.nip.io:4000'
+// 84.75.243.44. Порт 4000 открыт наружу и отвечает напрямую.
+const DEFAULT_API_ORIGIN = 'http://84.75.243.44.nip.io:4000'
 
 // Разрешённые источники лендинга: свой домен Freebuff и локальная разработка.
 const ALLOWED_ORIGIN_SUFFIXES = ['.freebuff.site']
