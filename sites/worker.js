@@ -6,7 +6,7 @@
  * Теперь Worker сам переправляет их на backend. Адрес API задаётся переменной
  * API_ORIGIN (по умолчанию — боевой сервер).
  */
-const DEFAULT_API_ORIGIN = 'http://178.95.255.37.nip.io:4000'
+const DEFAULT_API_ORIGIN = 'https://84.75.243.44.nip.io'
 
 function isApiPath(pathname) {
   return pathname === '/api' || pathname.startsWith('/api/') || pathname.startsWith('/uploads/')
