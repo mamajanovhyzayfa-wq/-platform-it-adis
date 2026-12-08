@@ -33,6 +33,8 @@ export interface AccessTokenPayload {
   sub: string
   role: RoleName
   email: string
+  /** Филиал, в котором выдан токен. Токен другого филиала не действует. */
+  bid?: string
 }
 
 export function signAccessToken(payload: AccessTokenPayload) {

@@ -76,6 +76,25 @@ aiRouter.get('/status', requireAuth, (req, res) => {
   })
 })
 
+const askSchema = z
+  .object({
+    question: z.string().trim().min(1).max(1000),
+    lessonId: z.string().trim().max(64).optional(),
+  })
+  .strict()
+
+/**
+ * Заглушка до подключения модели: не обращается к OpenAI и не тратит дневную квоту.
+ * Нужна, чтобы интерфейс чата работал end-to-end без API-ключа.
+ */
+aiRouter.post('/ask', requireAuth, validate(askSchema), (req, res) => {
+  const { question } = req.body as z.infer<typeof askSchema>
+  res.json({
+    reply: `Тестовый ответ (заглушка без модели). Ваш вопрос: «${question}». Когда будет подключён OpenAI, здесь появится объяснение с подсказками по учебной задаче.`,
+    stub: true,
+  })
+})
+
 aiRouter.post('/chat', requireAuth, validate(chatSchema), async (req, res) => {
   if (!env.OPENAI_API_KEY) {
     res.status(503).json({

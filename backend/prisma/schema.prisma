@@ -84,6 +84,7 @@ enum AttemptStatus {
 /// Источник движения IT Coins: ручное начисление или учебное действие.
 enum CoinSource {
   MANUAL
+  LESSON
   HOMEWORK
   TEST
   ATTENDANCE
@@ -172,6 +173,7 @@ model User {
   parentProfile      Parent?
   roleRef            Role                 @relation(fields: [role], references: [code], onDelete: Restrict)
   coinBalance        CoinBalance?
+  studentProgress    StudentProgress[]
   refreshSessions    RefreshSession[]
   devices            UserDevice[]
   consents           ConsentRecord[]
@@ -201,6 +203,8 @@ model User {
   assignedLeads      Lead[]               @relation("LeadAssignee")
   processedPayments  Payment[]            @relation("PaymentProcessor")
   processedApplications Application[]     @relation("ApplicationProcessor")
+  supportTickets     SupportTicket[]     @relation("TicketAuthor")
+  closedTickets      SupportTicket[]     @relation("TicketCloser")
 
   @@index([role])
   @@index([deletedAt])
@@ -316,6 +320,33 @@ model ParentStudentLink {
   @@index([parentId, isPrimary])
 }
 
+/// Статус обращения в поддержку: новое, в работе, закрыто.
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+/// Простое обращение ученика. Пишет ученик, отвечает и закрывает менеджер.
+model SupportTicket {
+  id         String       @id @default(uuid())
+  userId     String
+  subject    String
+  message    String
+  status     TicketStatus @default(OPEN)
+  answer     String?
+  closedById String?
+  closedAt   DateTime?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  user     User  @relation("TicketAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  closedBy User? @relation("TicketCloser", fields: [closedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
 model RefreshSession {
   id        String    @id @default(uuid())
   userId    String
@@ -426,6 +457,7 @@ model Course {
   category    CourseCategory?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   modules     Module[]
   enrollments CourseEnrollment[]
+  studentProgress StudentProgress[]
   homework    Homework[]
   tests       Test[]
   schedule    Schedule[]
@@ -474,6 +506,12 @@ model Lesson {
   durationMinutes Int       @default(0)
   position        Int       @default(0)
   publishedAt     DateTime?
+  /// ID комнаты на стороне LiveDigital; null, пока конференция не создана.
+  liveDigitalRoomId String?
+  /// Идёт ли конференция сейчас (ставит преподаватель при старте).
+  isConferenceActive Boolean @default(false)
+  /// Создать ли комнату LiveDigital при публикации урока (галочка в форме учителя).
+  createConference Boolean @default(false)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -496,6 +534,27 @@ model LessonMaterial {
   createdAt DateTime     @default(now())
 
   lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+}
+
+/// Сводный прогресс ученика по курсу: снимок для кабинета и админ-панели.
+/// Детализация по урокам — в LessonProgress; эта таблица обновляется при
+/// завершении урока в той же транзакции, поэтому цифры не расходятся.
+model StudentProgress {
+  id               String   @id @default(uuid())
+  courseId         String
+  studentId        String
+  completedLessons Int      @default(0)
+  totalLessons     Int      @default(0)
+  progress         Int      @default(0)
+  lastLessonId     String?
+  startedAt        DateTime @default(now())
+  lastActivityAt   DateTime @updatedAt
+
+  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, studentId])
+  @@index([studentId, lastActivityAt])
 }
 
 model LessonProgress {

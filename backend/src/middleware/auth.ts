@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import type { RoleName } from '@prisma/client'
 import { forbidden, unauthorized } from '../lib/errors.js'
 import { verifyAccessToken } from '../lib/security.js'
+import { assertTokenBranch } from '../tenant/tenant-context.js'
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -21,6 +22,7 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction) {
 
   try {
     const payload = verifyAccessToken(header.slice(7))
+    assertTokenBranch(payload.bid)
     req.auth = { userId: payload.sub, role: payload.role, email: payload.email }
     next()
   } catch {

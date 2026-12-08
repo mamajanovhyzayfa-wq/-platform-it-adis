@@ -170,6 +170,417 @@ export function fetchProfile(token) {
   })
 }
 
+/** Дашборд ученика: GET /student/dashboard (курсы, тесты, IT Coins). */
+export function fetchStudentDashboard(token) {
+  return request('/student/dashboard', {
+    token,
+    fallback: 'Не удалось загрузить кабинет ученика.',
+  })
+}
+
+/** Курсы ученика с прогрессом: GET /courses/my. */
+export function fetchMyCourses(token) {
+  return request('/courses/my', {
+    token,
+    fallback: 'Не удалось загрузить курсы.',
+  })
+}
+
+/** Карточка курса с модулями и уроками: GET /courses/:id. */
+export function fetchCourse(token, courseId) {
+  return request(`/courses/${encodeURIComponent(courseId)}`, {
+    token,
+    fallback: 'Не удалось загрузить курс.',
+  })
+}
+
+/** Детали урока: GET /lessons/:id. */
+export function fetchLesson(token, lessonId) {
+  return request(`/lessons/${encodeURIComponent(lessonId)}`, {
+    token,
+    fallback: 'Не удалось загрузить урок.',
+  })
+}
+
+/** Источник видео урока: GET /lessons/:id/playback (html5 или LiveDigital). */
+export function fetchLessonPlayback(token, lessonId) {
+  return request(`/lessons/${encodeURIComponent(lessonId)}/playback`, {
+    token,
+    fallback: 'Не удалось получить видео урока.',
+  })
+}
+
+/** Вопрос AI-помощнику: POST /ai/ask (пока заглушка на сервере). */
+export function askAi(token, question, lessonId) {
+  return request('/ai/ask', {
+    method: 'POST',
+    body: { question, ...(lessonId ? { lessonId } : {}) },
+    token,
+    fallback: 'Не удалось получить ответ AI-помощника.',
+  })
+}
+
+/** Сохранение позиции плеера: PATCH /lessons/:id/progress. */
+export function saveLessonProgress(token, lessonId, positionSeconds) {
+  return request(`/lessons/${encodeURIComponent(lessonId)}/progress`, {
+    method: 'PATCH',
+    body: { positionSeconds: Math.max(0, Math.floor(positionSeconds)) },
+    token,
+    fallback: 'Не удалось сохранить позицию просмотра.',
+  })
+}
+
+/** Завершение урока и начисление IT Coins: POST /lessons/:id/complete. */
+export function completeLesson(token, lessonId) {
+  return request(`/lessons/${encodeURIComponent(lessonId)}/complete`, {
+    method: 'POST',
+    token,
+    fallback: 'Не удалось завершить урок.',
+  })
+}
+
+/** Баланс IT Coins: GET /coins/balance. */
+export function fetchCoinBalance(token) {
+  return request('/coins/balance', {
+    token,
+    fallback: 'Не удалось загрузить баланс IT Coins.',
+  })
+}
+
+/** История IT Coins и баланс: GET /coins/history. */
+export function fetchCoinHistory(token, limit = 10) {
+  return request(`/coins/history?limit=${limit}`, {
+    token,
+    fallback: 'Не удалось загрузить историю IT Coins.',
+  })
+}
+
+/** Тест для прохождения: GET /tests/:id. */
+export function fetchTest(token, testId) {
+  return request(`/tests/${encodeURIComponent(testId)}`, {
+    token,
+    fallback: 'Не удалось загрузить тест.',
+  })
+}
+
+/** Начало (или продолжение) попытки: POST /tests/:id/start. */
+export function startTest(token, testId) {
+  return request(`/tests/${encodeURIComponent(testId)}/start`, {
+    method: 'POST',
+    token,
+    fallback: 'Не удалось начать тест.',
+  })
+}
+
+/** Отправка ответов: POST /tests/:id/submit. Баллы и монеты считает сервер. */
+export function submitTest(token, testId, attemptId, answers) {
+  return request(`/tests/${encodeURIComponent(testId)}/submit`, {
+    method: 'POST',
+    body: { attemptId, answers },
+    token,
+    fallback: 'Не удалось отправить ответы.',
+  })
+}
+
+/** Товары магазина наград: GET /shop/products. */
+export function fetchShopProducts(token) {
+  return request('/shop/products', {
+    token,
+    fallback: 'Не удалось загрузить магазин наград.',
+  })
+}
+
+/** Заявка на обмен монет: POST /shop/orders. */
+export function createShopOrder(token, productId) {
+  return request('/shop/orders', {
+    method: 'POST',
+    body: { productId },
+    token,
+    fallback: 'Не удалось отправить заявку в магазине.',
+  })
+}
+
+/** Мои заявки магазина: GET /shop/orders. */
+export function fetchShopOrders(token) {
+  return request('/shop/orders', {
+    token,
+    fallback: 'Не удалось загрузить заявки магазина.',
+  })
+}
+
+/** Кабинет родителя: GET /parent/dashboard (свои дети: успеваемость, посещаемость, отчёты, IT Coins). */
+export function fetchParentDashboard(token) {
+  return request('/parent/dashboard', {
+    token,
+    fallback: 'Не удалось загрузить кабинет родителя.',
+  })
+}
+
+/** Курсы преподавателя: GET /teacher/courses. */
+export function fetchTeacherCourses(token) {
+  return request('/teacher/courses', {
+    token,
+    fallback: 'Не удалось загрузить курсы преподавателя.',
+  })
+}
+
+/**
+ * Сданные работы учеников: GET /teacher/submissions.
+ * status — PENDING (на проверке), REVIEWED, RETURNED или ALL.
+ */
+export function fetchTeacherSubmissions(token, { status = 'PENDING', limit = 50, offset = 0 } = {}) {
+  const query = new URLSearchParams({ status, limit: String(limit), offset: String(offset) })
+  return request(`/teacher/submissions?${query.toString()}`, {
+    token,
+    fallback: 'Не удалось загрузить сданные работы.',
+  })
+}
+
+/** Карточка работы с заданием и ответом ученика: GET /teacher/submissions/:id. */
+export function fetchTeacherSubmission(token, submissionId) {
+  return request(`/teacher/submissions/${encodeURIComponent(submissionId)}`, {
+    token,
+    fallback: 'Не удалось загрузить работу.',
+  })
+}
+
+/**
+ * Проверка работы: POST /teacher/submissions/:id/review.
+ * score — целое от 1 до 100; returnForRevision=true возвращает работу ученику без монет.
+ */
+export function reviewTeacherSubmission(token, submissionId, { score, comment, returnForRevision = false }) {
+  return request(`/teacher/submissions/${encodeURIComponent(submissionId)}/review`, {
+    method: 'POST',
+    body: { score, comment: comment?.trim() || undefined, returnForRevision },
+    token,
+    fallback: 'Не удалось сохранить проверку.',
+  })
+}
+
+/** Создание курса: POST /teacher/courses (сохраняется черновиком). */
+export function createTeacherCourse(token, { title, description }) {
+  return request('/teacher/courses', {
+    method: 'POST',
+    body: { title, description },
+    token,
+    fallback: 'Не удалось создать курс.',
+  })
+}
+
+/** Создание урока в модуле курса: POST /lessons (TEACHER и ADMIN). */
+export function createTeacherLesson(token, { moduleId, title, content, createConference = false }) {
+  return request('/lessons', {
+    method: 'POST',
+    body: { moduleId, title, content, createConference },
+    token,
+    fallback: 'Не удалось создать урок.',
+  })
+}
+
+/** Токен входа в конференцию урока: POST /lessons/:id/conference/join. */
+export function joinLessonConference(token, lessonId) {
+  return request(`/lessons/${encodeURIComponent(lessonId)}/conference/join`, {
+    method: 'POST',
+    token,
+    fallback: 'Не удалось подключиться к конференции.',
+  })
+}
+
+/** Запуск или завершение конференции преподавателем: POST /lessons/:id/conference/start|stop. */
+export function setLessonConferenceActive(token, lessonId, active) {
+  return request(`/lessons/${encodeURIComponent(lessonId)}/conference/${active ? 'start' : 'stop'}`, {
+    method: 'POST',
+    token,
+    fallback: 'Не удалось изменить состояние конференции.',
+  })
+}
+
+/** Запуск или остановка записи комнаты: POST /lessons/:id/conference/record/start|stop. */
+export function setLessonConferenceRecording(token, lessonId, recording) {
+  return request(
+    `/lessons/${encodeURIComponent(lessonId)}/conference/record/${recording ? 'start' : 'stop'}`,
+    { method: 'POST', token, fallback: 'Не удалось изменить запись.' },
+  )
+}
+
+/** Лиды для менеджера: GET /leads (только MANAGER и ADMIN). */
+export function fetchManagerLeads(token, { status, search, page = 1, limit = 30 } = {}) {
+  const query = new URLSearchParams({ page: String(page), limit: String(limit) })
+  if (status) query.set('status', status)
+  if (search) query.set('search', search)
+
+  return request(`/leads?${query.toString()}`, {
+    token,
+    fallback: 'Не удалось загрузить лиды.',
+  })
+}
+
+/** Лид, заведённый менеджером вручную: POST /manager/leads. */
+export function createManagerLead(token, { name, phone, audience = 'STUDENT', message }) {
+  return request('/manager/leads', {
+    method: 'POST',
+    body: { name, phone, audience, ...(message ? { message } : {}) },
+    token,
+    fallback: 'Не удалось создать лид.',
+  })
+}
+
+/** Заявки с лендинга: GET /applications (только MANAGER и ADMIN). */
+export function fetchManagerApplications(token, { status, type, page = 1, limit = 30 } = {}) {
+  const query = new URLSearchParams({ page: String(page), limit: String(limit) })
+  if (status) query.set('status', status)
+  if (type) query.set('type', type)
+
+  return request(`/applications?${query.toString()}`, {
+    token,
+    fallback: 'Не удалось загрузить заявки.',
+  })
+}
+
+/** Статус заявки: PATCH /applications/:id (NEW, REVIEWING, ACCEPTED, REJECTED). */
+export function updateManagerApplication(token, applicationId, patch) {
+  return request(`/applications/${encodeURIComponent(applicationId)}`, {
+    method: 'PATCH',
+    body: patch,
+    token,
+    fallback: 'Не удалось изменить заявку.',
+  })
+}
+
+/** Курсы для зачисления: GET /manager/enrollment-courses. */
+export function fetchManagerEnrollmentCourses(token) {
+  return request('/manager/enrollment-courses', {
+    token,
+    fallback: 'Не удалось загрузить курсы.',
+  })
+}
+
+/** Зачисление заявки: POST /manager/applications/:id/enroll (создаёт аккаунт ученика). */
+export function enrollManagerApplication(token, applicationId, { courseId }) {
+  return request(`/manager/applications/${encodeURIComponent(applicationId)}/enroll`, {
+    method: 'POST',
+    body: { courseId },
+    token,
+    fallback: 'Не удалось зачислить заявку.',
+  })
+}
+
+/** Обращения в поддержку: GET /manager/tickets. */
+export function fetchManagerTickets(token, { status = 'OPEN' } = {}) {
+  const query = new URLSearchParams({ status })
+  return request(`/manager/tickets?${query.toString()}`, {
+    token,
+    fallback: 'Не удалось загрузить обращения.',
+  })
+}
+
+/** Закрытие обращения: PATCH /manager/tickets/:id. */
+export function updateManagerTicket(token, ticketId, patch) {
+  return request(`/manager/tickets/${encodeURIComponent(ticketId)}`, {
+    method: 'PATCH',
+    body: patch,
+    token,
+    fallback: 'Не удалось изменить обращение.',
+  })
+}
+
+/** Заказы магазина: GET /manager/shop-orders. */
+export function fetchManagerShopOrders(token, { status = 'NEW' } = {}) {
+  const query = new URLSearchParams({ status })
+  return request(`/manager/shop-orders?${query.toString()}`, {
+    token,
+    fallback: 'Не удалось загрузить заказы магазина.',
+  })
+}
+
+/** Отметка «Выдано»: PATCH /manager/shop-orders/:id/issue. */
+export function issueManagerShopOrder(token, orderId) {
+  return request(`/manager/shop-orders/${encodeURIComponent(orderId)}/issue`, {
+    method: 'PATCH',
+    token,
+    fallback: 'Не удалось отметить награду выданной.',
+  })
+}
+
+/** Сводка админки: GET /admin/dashboard (ученики, преподаватели, курсы). */
+export function fetchAdminDashboard(token) {
+  return request('/admin/dashboard', {
+    token,
+    fallback: 'Не удалось загрузить аналитику.',
+  })
+}
+
+/**
+ * Пользователи платформы: GET /admin/users.
+ * params: { search, role, onlyBlocked, page, limit }.
+ */
+export function fetchAdminUsers(token, { search, role, onlyBlocked, page = 1, limit = 20 } = {}) {
+  const query = new URLSearchParams({ page: String(page), limit: String(limit) })
+  if (search) query.set('search', search)
+  if (role) query.set('role', role)
+  if (onlyBlocked) query.set('onlyBlocked', 'true')
+
+  return request(`/admin/users?${query.toString()}`, {
+    token,
+    fallback: 'Не удалось загрузить пользователей.',
+  })
+}
+
+/** Транзакции IT Coins для админки: GET /admin/coin-transactions. */
+export function fetchAdminCoinTransactions(token, { page = 1, limit = 20, sourceType, search } = {}) {
+  const query = new URLSearchParams({ page: String(page), limit: String(limit) })
+  if (sourceType) query.set('sourceType', sourceType)
+  if (search) query.set('search', search)
+
+  return request(`/admin/coin-transactions?${query.toString()}`, {
+    token,
+    fallback: 'Не удалось загрузить транзакции IT Coins.',
+  })
+}
+
+/** Гистограмма дохода IT Coins по дням: GET /admin/coins/chart. */
+export function fetchAdminCoinChart(token, { days = 14 } = {}) {
+  return request(`/admin/coins/chart?days=${days}`, {
+    token,
+    fallback: 'Не удалось загрузить график дохода.',
+  })
+}
+
+/** Ручное начисление или списание: POST /coins/award (amount со знаком, причина обязательна). */
+export function awardAdminCoins(token, { studentId, amount, reason }) {
+  return request('/coins/award', {
+    method: 'POST',
+    body: { studentId, amount, reason },
+    token,
+    fallback: 'Не удалось изменить баланс ученика.',
+  })
+}
+
+/** Смена роли или блокировка: PATCH /admin/users/:id. */
+export function updateAdminUser(token, userId, patch) {
+  return request(`/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    body: patch,
+    token,
+    fallback: 'Не удалось сохранить изменения пользователя.',
+  })
+}
+
+/**
+ * Журнал действий из таблицы AuditLog: GET /admin/audit-logs.
+ * params: { page, limit, action (подстрока), entity }.
+ */
+export function fetchAdminAuditLogs(token, { page = 1, limit = 20, action, entity } = {}) {
+  const query = new URLSearchParams({ page: String(page), limit: String(limit) })
+  if (action) query.set('action', action)
+  if (entity) query.set('entity', entity)
+
+  return request(`/admin/audit-logs?${query.toString()}`, {
+    token,
+    fallback: 'Не удалось загрузить журнал действий.',
+  })
+}
+
 /** Обновление access-токена: POST /auth/refresh (refresh-токен ротируется). */
 export function refreshTokens(refreshToken) {
   return request('/auth/refresh', {

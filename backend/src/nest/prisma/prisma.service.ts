@@ -1,24 +1,29 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common'
+import type { PrismaClient } from '@prisma/client'
 import { prisma } from '../../lib/prisma.js'
+import { currentTenant } from '../../tenant/tenant-context.js'
 
 /**
- * Единственный экземпляр PrismaClient на процесс.
+ * Доступ к БД текущего запроса.
  *
- * Клиент создаётся в lib/prisma.ts и переиспользуется Express-роутерами и
- * Nest-сервисами — второй пул соединений не нужен. Класс добавляет только
- * lifecycle-хуки Nest и доступ к клиенту через `this.prisma.client`.
+ * Возвращает клиент филиала из tenant-контекста (у каждого филиала своя БД),
+ * а вне запроса или в однодомном режиме — общий клиент приложения. Прямого
+ * `new PrismaClient()` в сервисах нет: иначе запрос мог бы уйти в чужую БД.
  */
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name)
-  readonly client = prisma
+
+  get client(): PrismaClient {
+    return currentTenant()?.prisma ?? prisma
+  }
 
   async onModuleInit(): Promise<void> {
-    await this.client.$connect()
+    await prisma.$connect()
     this.logger.log('Подключение к PostgreSQL установлено')
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.client.$disconnect()
+    await prisma.$disconnect()
   }
 }

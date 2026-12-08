@@ -19,6 +19,9 @@ import { uploadsDir } from './modules/uploads/uploads.routes.js'
 import { startLessonReminderLoop } from './modules/schedule/reminders.js'
 import { openApiDocument } from './docs/openapi.js'
 import { closeRealtime, initRealtime } from './realtime.js'
+import { createTenantMiddleware } from './tenant/tenant.middleware.js'
+import { branchResolver, tenantPool } from './tenant/runtime.js'
+import { closeControlClient } from './tenant/branch-registry.js'
 
 const logger = new Logger('Bootstrap')
 
@@ -61,6 +64,10 @@ async function bootstrap(): Promise<void> {
   )
   app.use('/api/video/webhooks', express.raw({ type: 'application/json', limit: '1mb' }), videoWebhookRouter)
   app.use(express.json({ limit: '1mb' }))
+  // Филиал определяется по Host и на весь запрос открывается контекст его БД.
+  // Middleware стоит до всех маршрутов (включая legacy): ни один обработчик
+  // не получает клиента к чужой базе.
+  app.use(createTenantMiddleware(branchResolver, tenantPool))
   if (env.NODE_ENV !== 'test') app.use(morgan('tiny'))
   // Swagger описывает все маршруты и схемы — в продакшене он закрыт.
   if (env.NODE_ENV !== 'production') app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument))
@@ -90,6 +97,8 @@ async function bootstrap(): Promise<void> {
     stopReminders()
     closeRealtime()
     await app.close()
+    await tenantPool.disconnectAll()
+    await closeControlClient()
     await prisma.$disconnect()
     process.exit(0)
   }

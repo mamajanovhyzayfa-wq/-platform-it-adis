@@ -12,6 +12,8 @@ export type LivedigitalConfig = {
   personalToken: string
   spaceId: string
   webhookSecret?: string
+  /** true, если ключей нет и запросы обслуживает заглушка. */
+  stub?: boolean
 }
 
 const REQUEST_TIMEOUT_MS = 10_000
@@ -31,16 +33,59 @@ export function isVideoConfigured(): boolean {
   return livedigitalConfig() !== null
 }
 
+/**
+ * Относится ли ссылка к LiveDigital.
+ *
+ * Домены провайдера проверяются по подстроке: у пространств бывают поддомены
+ * вида `space-123.moodhood.com`, поэтому сравнение с точным хостом не подходит.
+ * Персональный токен провайдера на клиент не передаётся ни в одной из веток.
+ */
+export function isLivedigitalUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    return host.endsWith('moodhood.com') || host.endsWith('livedigital.ru') || host.includes('livedigital.')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Заглушка без ключей: если LIVEDIGITAL_PERSONAL_TOKEN или LIVEDIGITAL_SPACE_ID не заданы,
+ * запросы строятся по той же схеме, но в сеть не уходят, а провайдер отвечает фейковыми данными.
+ * Нужна, чтобы разработка и демо работали до получения реальных ключей.
+ */
+const STUB_ROOM_HOST = 'https://stub.livedigital.invalid'
+
+function stubConfig(): LivedigitalConfig {
+  return {
+    apiUrl: env.LIVEDIGITAL_API_URL.replace(/\/$/, ''),
+    personalToken: '',
+    spaceId: 'stub-space',
+    stub: true,
+  }
+}
+
 export function requireLivedigitalConfig(): LivedigitalConfig {
   const config = livedigitalConfig()
-  if (!config) {
-    throw new AppError(
-      503,
-      'VIDEO_NOT_CONFIGURED',
-      'Видеозанятия не настроены: задайте LIVEDIGITAL_PERSONAL_TOKEN и LIVEDIGITAL_SPACE_ID на сервере',
-    )
+  if (config) return config
+  console.warn('[livedigital] LIVEDIGITAL_PERSONAL_TOKEN или LIVEDIGITAL_SPACE_ID не заданы: используется заглушка, ссылки фейковые')
+  return stubConfig()
+}
+
+/** Фейковый ответ провайдера для заглушки; форма совпадает с ответами LiveDigital. */
+function stubResponse<T>(path: string, options: RequestOptions): T | null {
+  if (options.text) return '' as T
+  if (options.method === 'POST' && /\/rooms$/.test(path)) {
+    return { id: `stub-room-${crypto.randomUUID()}` } as T
   }
-  return config
+  if (/\/generate-access$/.test(path)) {
+    const roomId = path.split('/')[4] ?? 'room'
+    return { url: `${STUB_ROOM_HOST}/${roomId}?token=stub-${crypto.randomUUID()}` } as T
+  }
+  if (/\/records\/current$/.test(path)) {
+    return { id: `stub-record-${crypto.randomUUID()}` } as T
+  }
+  return null
 }
 
 type RequestOptions = {
@@ -57,6 +102,8 @@ async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T | null> {
+  if (config.stub) return stubResponse<T>(path, options)
+
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
 

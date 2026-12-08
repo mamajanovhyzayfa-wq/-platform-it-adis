@@ -1,0 +1,84 @@
+// CONTROL-PLANE схема: только реестр филиалов и журнал провижининга.
+// Здесь нет учебных, финансовых и персональных данных — они лежат в БД филиалов.
+//
+// Миграции: npx prisma migrate dev --schema prisma/control/schema.prisma --name <name>
+// Клиент:   npx prisma generate --schema prisma/control/schema.prisma
+// Требует CONTROL_DATABASE_URL (отдельная база платформы).
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/control"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CONTROL_DATABASE_URL")
+}
+
+/// Состояние филиала. PROVISIONING → PENDING_ACTIVATION → ACTIVE, либо FAILED.
+enum BranchStatus {
+  PROVISIONING
+  PENDING_ACTIVATION
+  ACTIVE
+  SUSPENDED
+  FAILED
+}
+
+enum ProvisioningStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+/// Филиал: домен, собственная БД, собственный префикс хранилища.
+model Branch {
+  id String @id @default(uuid())
+
+  /// Технический код: используется в имени БД (branch_<slug>) и префиксе файлов.
+  slug String @unique
+  name String
+  /// Основной домен без схемы и порта: branch1.itadis.kg.
+  domain String @unique
+  /// Дополнительные домены (старый адрес, тестовый стенд).
+  domainAliases String[] @default([])
+
+  /// Строка подключения к БД филиала. Содержит пароль: доступ к control-БД
+  /// ограничен ролью сервиса, бэкапы шифруются, значение не отдаётся клиенту.
+  databaseUrl String
+  /// Префикс ключей в объектном хранилище: branches/<id>/.
+  storagePrefix String @unique
+
+  status BranchStatus @default(PROVISIONING)
+  locale String @default("ru")
+  timezone String @default("Asia/Bishkek")
+  /// Настройки филиала, ещё не вынесенные в tenant-схему.
+  settings Json @default("{}")
+
+  activatedAt DateTime?
+  lastHealthAt DateTime?
+  lastHealth Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  provisioningRuns BranchProvisioningRun[]
+
+  @@index([status])
+}
+
+/// Один запуск провижининга: результат по шагам 1–10 из ТЗ.
+model BranchProvisioningRun {
+  id String @id @default(uuid())
+  branchId String
+  status ProvisioningStatus @default(RUNNING)
+  /// Массив шагов: { step, title, status, detail, durationMs }.
+  steps Json @default("[]")
+  requestedBy String?
+  error String?
+  startedAt DateTime @default(now())
+  finishedAt DateTime?
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, startedAt])
+}

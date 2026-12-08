@@ -16,6 +16,7 @@ import {
 } from '../../../lib/security.js'
 import type { LoginInput, RegisterInput } from '../../../modules/auth/auth.schemas.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
+import { currentBranchId } from '../../../tenant/tenant-context.js'
 
 export interface RequestMeta {
   ip?: string | null
@@ -88,7 +89,7 @@ export class AuthService {
     })
 
     return {
-      accessToken: signAccessToken({ sub: user.id, role: user.role, email: user.email }),
+      accessToken: signAccessToken({ sub: user.id, role: user.role, email: user.email, bid: currentBranchId() }),
       refreshToken,
       expiresIn: this.env.ACCESS_TOKEN_TTL,
     }

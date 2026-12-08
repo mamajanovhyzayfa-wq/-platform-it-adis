@@ -5,13 +5,10 @@ import { saveSession } from '../session.js'
 import { roles } from '../data.js'
 import { Brand, Icon } from '../components/ui.jsx'
 
-/** Панель управления для администратора и менеджера (отдельное приложение admin-web). */
-const ADMIN_PANEL_URL = (import.meta.env.VITE_ADMIN_URL ?? '').replace(/\/+$/, '')
-
 /**
  * Вход в кабинет: POST /api/auth/login, токены сохраняются в сессии браузера.
- * Администратор и менеджер попадают в панель управления, остальные роли — в
- * личный кабинет лендинга.
+ * Каждая роль попадает в свой кабинет: /admin, /teacher, /parent, /manager,
+ * ученик — в /student.
  */
 export function LoginPage() {
   const [params] = useSearchParams()
@@ -33,13 +30,28 @@ export function LoginPage() {
       const result = await login({ identifier, password })
       saveSession({ user: result.user, ...result.tokens })
 
-      const staff = result.user.role === 'ADMIN' || result.user.role === 'MANAGER'
-      if (staff && ADMIN_PANEL_URL) {
-        window.location.assign(ADMIN_PANEL_URL)
+      // Администратор попадает в /admin этого приложения; менеджер — в отдельную
+      // панель управления, если её адрес задан, иначе в личный кабинет.
+      if (result.user.role === 'ADMIN') {
+        navigate('/admin', { replace: true })
+        return
+      }
+      if (result.user.role === 'MANAGER') {
+        navigate('/manager', { replace: true })
         return
       }
 
-      navigate('/account', { replace: true })
+      if (result.user.role === 'TEACHER') {
+        navigate('/teacher', { replace: true })
+        return
+      }
+
+      if (result.user.role === 'PARENT') {
+        navigate('/parent', { replace: true })
+        return
+      }
+
+      navigate(result.user.role === 'STUDENT' ? '/student' : '/account', { replace: true })
     } catch (err) {
       setError(err.message)
       setPending(false)

@@ -14,6 +14,14 @@ const baseSchema = z.object({
   // https://*.freebuff.site — хостинг лендинга и панели (Sites).
   APP_ORIGINS: z.string().trim().default('https://*.freebuff.site'),
   DATABASE_URL: z.string().default('postgresql://itadis:itadis@localhost:5432/itadis?schema=public'),
+  // Control-plane БД с реестром филиалов. Пусто — однодомный режим:
+  // все запросы обслуживает БД из DATABASE_URL, филиал не определяется по домену.
+  CONTROL_DATABASE_URL: z.string().optional(),
+  // Филиал по умолчанию для однодомного режима и старых access-токенов.
+  DEFAULT_BRANCH_ID: z.string().trim().min(1).default('default'),
+  // Кеш резолвера доменов (мс) и максимум открытых пулов БД филиалов.
+  BRANCH_CACHE_TTL_MS: z.coerce.number().int().min(0).default(60_000),
+  TENANT_POOL_MAX: z.coerce.number().int().min(1).max(200).default(20),
   JWT_ACCESS_SECRET: z.string().min(16).default('dev-access-secret-change-me'),
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-refresh-secret-change-me'),
   ACCESS_TOKEN_TTL: z.string().default('15m'),

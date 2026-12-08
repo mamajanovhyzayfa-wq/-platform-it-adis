@@ -4,10 +4,12 @@ import { zodBody } from '../../common/zod.pipe.js'
 import { badRequest } from '../../../lib/errors.js'
 import {
   TeacherService,
+  createCourseSchema,
   homeworkCreateSchema,
   homeworkUpdateSchema,
   reviewSchema,
   submissionQuerySchema,
+  type CreateCourseInput,
   type HomeworkCreateInput,
   type HomeworkUpdateInput,
   type ReviewInput,
@@ -40,6 +42,11 @@ export class TeacherController {
   @Get('courses')
   courses(@CurrentUser() user: AuthUser) {
     return this.teacher.myCourses(user.userId, user.role)
+  }
+
+  @Post('courses')
+  createCourse(@CurrentUser() user: AuthUser, @Body(zodBody(createCourseSchema)) body: CreateCourseInput) {
+    return this.teacher.createCourse(body, user.userId, user.role)
   }
 
   @Get('courses/:id')

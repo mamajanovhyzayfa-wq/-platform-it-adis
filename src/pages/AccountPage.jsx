@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { fetchProfile, logout as logoutRequest, refreshTokens } from '../api.js'
-import { clearSession, readSession, saveSession } from '../session.js'
+import { fetchProfile, logout as logoutRequest } from '../api.js'
+import { renewSession } from '../auth.js'
+import { clearSession, readSession } from '../session.js'
 import { roles } from '../data.js'
 import { Icon } from '../components/ui.jsx'
 
@@ -56,11 +57,9 @@ export function AccountPage() {
         }
 
         try {
-          const refreshed = await refreshTokens(stored.refreshToken)
-          const next = { ...stored, ...refreshed.tokens, user: refreshed.user }
+          const next = await renewSession(stored)
           const data = await fetchProfile(next.accessToken)
           if (!alive) return
-          saveSession(next)
           setSession(next)
           setProfile(data)
         } catch {
@@ -111,8 +110,28 @@ export function AccountPage() {
           </div>
 
           <div className="account-actions">
-            {(user.role === 'ADMIN' || user.role === 'MANAGER') && ADMIN_PANEL_URL ? (
-              <a className="button" href={ADMIN_PANEL_URL}>
+            {user.role === 'ADMIN' ? (
+              <Link className="button" to="/admin">
+                Панель управления
+              </Link>
+            ) : null}
+            {user.role === 'TEACHER' ? (
+              <Link className="button" to="/teacher">
+                Конструктор курсов
+              </Link>
+            ) : null}
+            {user.role === 'PARENT' ? (
+              <Link className="button" to="/parent">
+                Кабинет родителя
+              </Link>
+            ) : null}
+            {user.role === 'MANAGER' ? (
+              <Link className="button" to="/manager">
+                Кабинет менеджера
+              </Link>
+            ) : null}
+            {user.role === 'MANAGER' && ADMIN_PANEL_URL ? (
+              <a className="button button-outline" href={ADMIN_PANEL_URL}>
                 Панель управления
               </a>
             ) : null}
@@ -156,13 +175,17 @@ export function AccountPage() {
                   {profile.courses.map((item) => (
                     <li key={item.enrollmentId}>
                       <div className="account-course">
-                        <strong>{item.course.title}</strong>
+                        <Link to={`/account/courses/${item.course.id}`}>
+                          <strong>{item.course.title}</strong>
+                        </Link>
                         <span className="muted">{item.course.teacher}</span>
                       </div>
                       <span className="account-progress" aria-hidden="true">
                         <span style={{ width: `${Math.min(100, Math.max(0, item.progress))}%` }} />
                       </span>
-                      <span className="account-percent">{item.progress}%</span>
+                      <Link className="button button-outline" to={`/account/courses/${item.course.id}`}>
+                        Открыть
+                      </Link>
                     </li>
                   ))}
                 </ul>

@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core'
 import { IS_PUBLIC_KEY, type AuthUser } from '../decorators.js'
 import { AppError, unauthorized } from '../../../lib/errors.js'
 import { verifyAccessToken } from '../../../lib/security.js'
+import { assertTokenBranch } from '../../../tenant/tenant-context.js'
 
 /**
  * Проверяет Bearer access-токен и кладёт пользователя в запрос.
@@ -28,6 +29,7 @@ export class JwtAuthGuard implements CanActivate {
 
     try {
       const payload = verifyAccessToken(header.slice(7))
+      assertTokenBranch(payload.bid)
       request.user = { userId: payload.sub, role: payload.role, email: payload.email }
       return true
     } catch (error) {

@@ -51,3 +51,6 @@ mobile/credentials/
 artifacts/
 screenshots/
 apps/
+
+# Сгенерированные Prisma-клиенты (control-plane) — собираются командой npm run prisma:generate:control
+backend/src/generated/

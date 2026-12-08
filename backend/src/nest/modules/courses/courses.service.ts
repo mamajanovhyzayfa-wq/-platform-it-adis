@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import { Prisma, type CourseLevel, type RoleName } from '@prisma/client'
 import { z } from 'zod'
 import { badRequest, forbidden, notFound } from '../../../lib/errors.js'
+import { recomputeStudentProgress } from '../../../lib/progress.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 
 export const moduleCreateSchema = z.object({
@@ -197,40 +198,80 @@ export class CoursesService {
       },
     })
 
-    return {
-      items: enrollments.map((enrollment) => {
-        const lessons = enrollment.course.modules.flatMap((module) => module.lessons)
-        const completed = lessons.filter((lesson) => lesson.progress.some((p) => p.status === 'COMPLETED')).length
-        const nextLesson =
-          enrollment.course.modules
-            .flatMap((module) => module.lessons.map((lesson) => ({ ...lesson, moduleTitle: module.title })))
-            .find((lesson) => !lesson.progress.some((p) => p.status === 'COMPLETED')) ?? null
+    const items = enrollments.map((enrollment) => {
+      const lessons = enrollment.course.modules.flatMap((module) => module.lessons)
+      const completed = lessons.filter((lesson) => lesson.progress.some((p) => p.status === 'COMPLETED')).length
+      const nextLesson =
+        enrollment.course.modules
+          .flatMap((module) => module.lessons.map((lesson) => ({ ...lesson, moduleTitle: module.title })))
+          .find((lesson) => !lesson.progress.some((p) => p.status === 'COMPLETED')) ?? null
 
-        return {
-          enrollmentId: enrollment.id,
-          enrollmentStatus: enrollment.status,
-          // Считаем по факту завершённых уроков: сохранённое поле может отставать после seed.
-          progress: lessons.length === 0 ? enrollment.progress : Math.round((completed / lessons.length) * 100),
-          lessonsCount: lessons.length,
-          completedLessons: completed,
-          course: {
-            id: enrollment.course.id,
-            title: enrollment.course.title,
-            slug: enrollment.course.slug,
-            description: enrollment.course.description,
-            coverUrl: enrollment.course.coverUrl,
-            level: enrollment.course.level,
-            category: enrollment.course.category,
-            teacher: { id: enrollment.course.teacher.id, name: teacherName(enrollment.course.teacher) },
-            modulesCount: enrollment.course.modules.length,
-            durationMinutes: lessons.reduce((sum, lesson) => sum + lesson.durationMinutes, 0),
-          },
-          nextLesson: nextLesson
-            ? { id: nextLesson.id, title: nextLesson.title, moduleTitle: nextLesson.moduleTitle, durationMinutes: nextLesson.durationMinutes }
-            : null,
-        }
-      }),
+      return {
+        enrollmentId: enrollment.id,
+        enrollmentStatus: enrollment.status,
+        // Считаем по факту завершённых уроков: сводное поле не должно вводить в заблуждение.
+        progress: lessons.length === 0 ? enrollment.progress : Math.round((completed / lessons.length) * 100),
+        lessonsCount: lessons.length,
+        completedLessons: completed,
+        course: {
+          id: enrollment.course.id,
+          title: enrollment.course.title,
+          slug: enrollment.course.slug,
+          description: enrollment.course.description,
+          coverUrl: enrollment.course.coverUrl,
+          level: enrollment.course.level,
+          category: enrollment.course.category,
+          teacher: { id: enrollment.course.teacher.id, name: teacherName(enrollment.course.teacher) },
+          modulesCount: enrollment.course.modules.length,
+          durationMinutes: lessons.reduce((sum, lesson) => sum + lesson.durationMinutes, 0),
+        },
+        nextLesson: nextLesson
+          ? { id: nextLesson.id, title: nextLesson.title, moduleTitle: nextLesson.moduleTitle, durationMinutes: nextLesson.durationMinutes }
+          : null,
+      }
+    })
+
+    // Кабинет — точка сверки: если снимок отстал, он выравнивается здесь,
+    // поэтому StudentProgress совпадает с LessonProgress без фоновых задач.
+    await this.reconcileProgress(userId, items)
+
+    return { items }
+  }
+
+  /**
+   * Пересчитывает только расходящиеся строки StudentProgress.
+   * Обычный запрос кабинета не делает ни одной записи в БД.
+   */
+  private async reconcileProgress(
+    userId: string,
+    items: Array<{ course: { id: string }; completedLessons: number; lessonsCount: number; progress: number }>,
+  ): Promise<void> {
+    if (items.length === 0) return
+
+    const snapshots = await this.prisma.client.studentProgress.findMany({
+      where: { studentId: userId, courseId: { in: items.map((item) => item.course.id) } },
+      select: { courseId: true, completedLessons: true, totalLessons: true, progress: true },
+    })
+    const byCourse = new Map(snapshots.map((snapshot) => [snapshot.courseId, snapshot]))
+
+    const stale = items.filter((item) => {
+      const snapshot = byCourse.get(item.course.id)
+      return (
+        !snapshot ||
+        snapshot.completedLessons !== item.completedLessons ||
+        snapshot.totalLessons !== item.lessonsCount ||
+        snapshot.progress !== item.progress
+      )
+    })
+
+    for (const item of stale) {
+      await recomputeStudentProgress(this.prisma.client, item.course.id, userId)
     }
+
+    // Строки по курсам, на которые ученик не записан, в сводке не нужны.
+    await this.prisma.client.studentProgress.deleteMany({
+      where: { studentId: userId, courseId: { notIn: items.map((item) => item.course.id) } },
+    })
   }
 
   /**
@@ -474,16 +515,24 @@ export class CoursesService {
 
     const existing = await this.prisma.client.courseEnrollment.findUnique({
       where: { courseId_studentId: { courseId, studentId: userId } },
+      select: { id: true },
+    })
+    if (!existing) {
+      await this.prisma.client.courseEnrollment.create({
+        data: { courseId, studentId: userId, status: 'ACTIVE', progress: 0 },
+      })
+    }
+
+    // Строка StudentProgress создаётся или выравнивается сразу при записи,
+    // даже если ученик уже открывал уроки до неё.
+    await recomputeStudentProgress(this.prisma.client, courseId, userId)
+
+    const enrollment = await this.prisma.client.courseEnrollment.findUniqueOrThrow({
+      where: { courseId_studentId: { courseId, studentId: userId } },
       select: { id: true, status: true, progress: true, enrolledAt: true },
     })
-    if (existing) return { enrollment: existing, created: false }
 
-    const enrollment = await this.prisma.client.courseEnrollment.create({
-      data: { courseId, studentId: userId, status: 'ACTIVE', progress: 0 },
-      select: { id: true, status: true, progress: true, enrolledAt: true },
-    })
-
-    return { enrollment, created: true }
+    return { enrollment, created: !existing }
   }
 
   private toCard(course: CatalogCourse, progress: number | undefined): CatalogCourseCard {

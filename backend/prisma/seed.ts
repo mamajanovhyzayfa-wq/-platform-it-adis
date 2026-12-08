@@ -1,6 +1,8 @@
 import { PrismaClient, type RoleName } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 
+import { recomputeStudentProgress } from '../src/lib/progress.js'
+
 const prisma = new PrismaClient()
 
 /// Тестовый пароль для всех ролей: простой, чтобы вход проверялся вручную.
@@ -552,6 +554,21 @@ async function main() {
     }
   }
 
+  // Черновик в конструкторе преподавателя: виден в /teacher, но не опубликован.
+  await prisma.course.upsert({
+    where: { slug: 'electron-desktop' },
+    update: { description: 'Черновик курса по Electron: окно, меню, автообновление и сборка установщика.' },
+    create: {
+      title: 'Electron: десктопные приложения',
+      slug: 'electron-desktop',
+      description: 'Черновик курса по Electron: окно, меню, автообновление и сборка установщика.',
+      level: 'INTERMEDIATE',
+      status: 'DRAFT',
+      teacherId: teacher.id,
+      categoryId: (await prisma.courseCategory.findUnique({ where: { slug: 'backend' } }))?.id,
+    },
+  })
+
   if (!course) throw new Error('Не удалось создать курсы')
 
   const enrolledCourses = await prisma.course.findMany({
@@ -581,6 +598,38 @@ async function main() {
     })
   }
 
+  // Журнал IT Coins: баланс демо-ученика подтверждён операциями в БД,
+  // а не только числом в CoinBalance.
+  const coinCount = await prisma.coinTransaction.count({ where: { userId: student.id } })
+  if (coinCount === 0) {
+    await prisma.coinTransaction.createMany({
+      data: [
+        { userId: student.id, amount: 60, reason: 'Посещение занятий (6 занятий)', sourceType: 'ATTENDANCE' as const },
+        { userId: student.id, amount: 40, reason: 'Проверенные домашние задания', sourceType: 'HOMEWORK' as const },
+        { userId: student.id, amount: 20, reason: 'Достижение «Первый урок»', sourceType: 'ACHIEVEMENT' as const },
+      ],
+    })
+  }
+
+  // Сводный прогресс по всем записям ученика (включая сделанные через API):
+  // тот же пересчёт, что и в API, поэтому после seed StudentProgress
+  // совпадает с LessonProgress.
+  const studentEnrollments = await prisma.courseEnrollment.findMany({
+    where: { studentId: student.id },
+    select: { courseId: true },
+  })
+  const enrolledCourseIds = studentEnrollments.map((enrollment) => enrollment.courseId)
+
+  for (const courseId of enrolledCourseIds) {
+    await recomputeStudentProgress(prisma, courseId, student.id)
+  }
+
+  // Строки по курсам, на которые ученик больше не записан, удаляем — в таблице
+  // остаются только актуальные записи.
+  await prisma.studentProgress.deleteMany({
+    where: { studentId: student.id, courseId: { notIn: enrolledCourseIds } },
+  })
+
   const homeworkCount = await prisma.homework.count({ where: { courseId: course.id } })
   if (homeworkCount === 0) {
     await prisma.homework.create({
@@ -609,6 +658,94 @@ async function main() {
         endsAt: new Date(startsAt.getTime() + 60 * 60 * 1000),
         timezone: 'Asia/Bishkek',
         room: { create: { roomName: `room-${Date.now()}`, createdById: teacher.id } },
+      },
+    })
+  }
+
+  // История для кабинета родителя: два прошедших занятия (одно посещено,
+  // одно пропущено) и проверенная работа. Без этих записей блоки
+  // посещаемости и оценок в /parent пусты.
+  const pastClasses = [
+    { title: 'Введение: инструменты и первый экран', daysAgo: 9, attended: true },
+    { title: 'Компоненты и стили', daysAgo: 2, attended: false },
+  ]
+
+  for (const item of pastClasses) {
+    const startsAt = new Date(Date.now() - item.daysAgo * 24 * 60 * 60 * 1000)
+    startsAt.setMinutes(0, 0, 0)
+
+    const existing = await prisma.schedule.findFirst({
+      where: { courseId: course.id, title: item.title },
+      select: { id: true },
+    })
+    const pastClass =
+      existing ??
+      (await prisma.schedule.create({
+        data: {
+          courseId: course.id,
+          teacherId: teacher.id,
+          title: item.title,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + 60 * 60 * 1000),
+          timezone: 'Asia/Bishkek',
+          status: 'COMPLETED',
+        },
+        select: { id: true },
+      }))
+
+    if (item.attended) {
+      await prisma.attendance.upsert({
+        where: { scheduleId_userId: { scheduleId: pastClass.id, userId: student.id } },
+        update: {},
+        create: {
+          scheduleId: pastClass.id,
+          userId: student.id,
+          joinedAt: startsAt,
+          leftAt: new Date(startsAt.getTime() + 55 * 60 * 1000),
+          durationSeconds: 55 * 60,
+        },
+      })
+    }
+  }
+
+  const demoHomework = await prisma.homework.findFirst({
+    where: { courseId: course.id },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true },
+  })
+  if (demoHomework) {
+    const submittedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000)
+    const reviewedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+    const submission = await prisma.homeworkSubmission.upsert({
+      where: {
+        homeworkId_studentId_attempt: {
+          homeworkId: demoHomework.id,
+          studentId: student.id,
+          attempt: 1,
+        },
+      },
+      update: {},
+      create: {
+        homeworkId: demoHomework.id,
+        studentId: student.id,
+        attempt: 1,
+        text: 'Экран профиля собран, ссылка на репозиторий в проекте.',
+        status: 'REVIEWED',
+        submittedAt,
+        reviewedAt,
+        reviewerId: teacher.id,
+        score: 9,
+      },
+      select: { id: true },
+    })
+    await prisma.homeworkReview.upsert({
+      where: { submissionId: submission.id },
+      update: {},
+      create: {
+        submissionId: submission.id,
+        reviewerId: teacher.id,
+        score: 9,
+        comment: 'Аккуратная вёрстка. Добавьте обработку ошибок загрузки аватара.',
       },
     })
   }
@@ -745,6 +882,146 @@ async function main() {
               ],
             },
           ],
+        },
+      },
+    })
+  }
+
+  // Тесты для остальных записанных курсов: у ученика есть что пройти,
+  // а не только один демо-тест по React Native.
+  const extraTests: Array<{
+    slug: string
+    title: string
+    description: string
+    timeLimitMinutes: number
+    passingScore: number
+    questions: Array<{
+      type: 'SINGLE' | 'MULTIPLE' | 'TEXT' | 'NUMBER' | 'BOOLEAN'
+      prompt: string
+      points: number
+      options?: Array<{ text: string; isCorrect: boolean }>
+      correctNumber?: number
+      correctBoolean?: boolean
+    }>
+  }> = [
+    {
+      slug: 'javascript-basics',
+      title: 'JavaScript: проверка основ',
+      description: 'Переменные, массивы и асинхронность — короткий тест по первому курсу.',
+      timeLimitMinutes: 15,
+      passingScore: 60,
+      questions: [
+        {
+          type: 'SINGLE',
+          prompt: 'Какое объявление создаёт блочную переменную, которую нельзя переприсвоить?',
+          points: 1,
+          options: [
+            { text: 'const', isCorrect: true },
+            { text: 'var', isCorrect: false },
+            { text: 'let', isCorrect: false },
+          ],
+        },
+        {
+          type: 'MULTIPLE',
+          prompt: 'Какие методы массива не меняют исходный массив?',
+          points: 2,
+          options: [
+            { text: 'map', isCorrect: true },
+            { text: 'filter', isCorrect: true },
+            { text: 'push', isCorrect: false },
+          ],
+        },
+        {
+          type: 'TEXT',
+          prompt: 'Какой оператор используется для ожидания промиса внутри async-функции?',
+          points: 1,
+          options: [{ text: 'await', isCorrect: true }],
+        },
+        {
+          type: 'BOOLEAN',
+          prompt: 'Promise.all завершается ошибкой, если хотя бы один промис отклонён.',
+          points: 1,
+          correctBoolean: true,
+        },
+      ],
+    },
+    {
+      slug: 'backend-node',
+      title: 'Backend: API и база данных',
+      description: 'REST, коды ответов и транзакции Prisma.',
+      timeLimitMinutes: 20,
+      passingScore: 70,
+      questions: [
+        {
+          type: 'SINGLE',
+          prompt: 'Какой код ответа вернуть при успешном создании ресурса?',
+          points: 1,
+          options: [
+            { text: '201', isCorrect: true },
+            { text: '200', isCorrect: false },
+            { text: '409', isCorrect: false },
+          ],
+        },
+        {
+          type: 'SINGLE',
+          prompt: 'Какой метод Prisma выполняет несколько операций атомарно?',
+          points: 1,
+          options: [
+            { text: '$transaction', isCorrect: true },
+            { text: '$connect', isCorrect: false },
+            { text: '$disconnect', isCorrect: false },
+          ],
+        },
+        {
+          type: 'NUMBER',
+          prompt: 'Сколько уровней кода состояния у HTTP-ответов?',
+          points: 1,
+          correctNumber: 5,
+        },
+        {
+          type: 'BOOLEAN',
+          prompt: 'Повторный запрос с тем же ключом идемпотентности не должен создавать дубль.',
+          points: 1,
+          correctBoolean: true,
+        },
+      ],
+    },
+  ]
+
+  for (const entry of extraTests) {
+    const targetCourse = await prisma.course.findUnique({ where: { slug: entry.slug }, select: { id: true } })
+    if (!targetCourse) continue
+
+    const existingTests = await prisma.test.count({ where: { courseId: targetCourse.id } })
+    if (existingTests > 0) continue
+
+    await prisma.test.create({
+      data: {
+        courseId: targetCourse.id,
+        title: entry.title,
+        description: entry.description,
+        timeLimitMinutes: entry.timeLimitMinutes,
+        passingScore: entry.passingScore,
+        attemptsAllowed: 3,
+        isPublished: true,
+        questions: {
+          create: entry.questions.map((question, index) => ({
+            type: question.type,
+            prompt: question.prompt,
+            points: question.points,
+            position: index + 1,
+            correctNumber: question.correctNumber,
+            correctBoolean: question.correctBoolean,
+            options: question.options
+              ? {
+                  create: question.options.map((option, optionIndex) => ({
+                    text: option.text,
+                    isCorrect: option.isCorrect,
+                    position: optionIndex + 1,
+                  })),
+                }
+              : undefined,
+          })),
         },
       },
     })
@@ -897,6 +1174,77 @@ async function main() {
         },
       ],
     })
+  }
+
+  // Обращения в поддержку: очередь «Тикеты» в кабинете менеджера.
+  const demoTickets = [
+    {
+      subject: 'Не открывается урок в курсе React Native',
+      message: 'Видео зависает на второй минуте, пробовал в двух браузерах. Помогите, пожалуйста.',
+      status: 'OPEN' as const,
+    },
+    {
+      subject: 'Не пришли IT Coins за тест',
+      message: 'Прошёл тест «Основы React Native», результат виден, а монеты на баланс не начислились.',
+      status: 'IN_PROGRESS' as const,
+    },
+  ]
+
+  for (const ticket of demoTickets) {
+    const existingTicket = await prisma.supportTicket.findFirst({
+      where: { userId: student.id, subject: ticket.subject },
+      select: { id: true },
+    })
+    if (!existingTicket) {
+      await prisma.supportTicket.create({
+        data: { userId: student.id, subject: ticket.subject, message: ticket.message, status: ticket.status },
+      })
+    }
+  }
+
+  // Заказ магазина для очереди выдачи: монеты списываются той же транзакцией,
+  // что и создаётся заявка, поэтому баланс и история не расходятся.
+  const rewardProduct = await prisma.shopProduct.findFirst({
+    where: { priceCoins: 100 },
+    select: { id: true, title: true, priceCoins: true },
+  })
+
+  if (rewardProduct) {
+    const existingOrder = await prisma.shopOrder.findFirst({
+      where: { userId: student.id, productId: rewardProduct.id },
+      select: { id: true },
+    })
+
+    if (!existingOrder) {
+      await prisma.$transaction(async (tx) => {
+        const order = await tx.shopOrder.create({
+          data: {
+            productId: rewardProduct.id,
+            userId: student.id,
+            status: 'NEW',
+            comment: 'Демо-заказ для очереди выдачи',
+          },
+          select: { id: true },
+        })
+        await tx.shopProduct.update({
+          where: { id: rewardProduct.id },
+          data: { stock: { decrement: 1 } },
+        })
+        await tx.coinTransaction.create({
+          data: {
+            userId: student.id,
+            amount: -rewardProduct.priceCoins,
+            reason: `Заявка в магазине: ${rewardProduct.title}`,
+            sourceType: 'SHOP',
+            sourceId: order.id,
+          },
+        })
+        await tx.coinBalance.update({
+          where: { userId: student.id },
+          data: { balance: { decrement: rewardProduct.priceCoins } },
+        })
+      })
+    }
   }
 
   console.log('Seed завершён. Тестовые аккаунты (пароль 123456):')

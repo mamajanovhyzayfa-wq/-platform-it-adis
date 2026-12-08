@@ -7,6 +7,16 @@ import { Home } from './pages/Home.jsx'
 import { RolePage } from './pages/RolePage.jsx'
 import { LoginPage } from './pages/LoginPage.jsx'
 import { AccountPage } from './pages/AccountPage.jsx'
+import { CoursePage } from './pages/CoursePage.jsx'
+import { LessonPage } from './pages/LessonPage.jsx'
+import { StudentPage } from './pages/StudentPage.jsx'
+import { TestPage } from './pages/TestPage.jsx'
+import { ShopPage } from './pages/ShopPage.jsx'
+import { AdminPage } from './pages/AdminPage.jsx'
+import { AdminAuditPage } from './pages/AdminAuditPage.jsx'
+import { TeacherPage } from './pages/TeacherPage.jsx'
+import { ParentPage } from './pages/ParentPage.jsx'
+import { ManagerPage } from './pages/ManagerPage.jsx'
 import { NotFound } from './pages/NotFound.jsx'
 
 const STORAGE_KEY = 'itadis-theme'
@@ -91,7 +101,19 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/roles/:slug" element={<RolePage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/student" element={<StudentPage />} />
+        <Route path="/student/courses/:courseId" element={<CoursePage />} />
+        <Route path="/student/lessons/:lessonId" element={<LessonPage />} />
+        <Route path="/student/tests/:testId" element={<TestPage />} />
+        <Route path="/student/shop" element={<ShopPage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/admin/audit" element={<AdminAuditPage />} />
+        <Route path="/teacher" element={<TeacherPage />} />
+        <Route path="/parent" element={<ParentPage />} />
+        <Route path="/manager" element={<ManagerPage />} />
         <Route path="/account" element={<AccountPage />} />
+        <Route path="/account/courses/:courseId" element={<CoursePage />} />
+        <Route path="/account/lessons/:lessonId" element={<LessonPage />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
 

@@ -432,20 +432,87 @@ adminRouter.get('/coin-transactions', validate(coinQuerySchema, 'query'), async 
     prisma.coinTransaction.aggregate({ where: { amount: { lt: 0 } }, _sum: { amount: true } }),
   ])
 
+  // Автор начисления хранится только идентификатором (связи в схеме нет):
+  // имена добираем одним запросом, чтобы таблица показывала «кто начислил».
+  const actorIds = [...new Set(items.map((item) => item.awardedById).filter((id): id is string => Boolean(id)))]
+  const actors = actorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: actorIds } },
+        select: { id: true, firstName: true, lastName: true, email: true },
+      })
+    : []
+  const actorsById = new Map(actors.map((actor) => [actor.id, actor]))
+
   res.json({
-    items: items.map((item) => ({
-      id: item.id,
-      amount: item.amount,
-      reason: item.reason,
-      sourceType: item.sourceType,
-      sourceId: item.sourceId,
-      createdAt: item.createdAt,
-      user: item.user,
-    })),
+    items: items.map((item) => {
+      const actor = item.awardedById ? actorsById.get(item.awardedById) : undefined
+      return {
+        id: item.id,
+        amount: item.amount,
+        reason: item.reason,
+        sourceType: item.sourceType,
+        sourceId: item.sourceId,
+        createdAt: item.createdAt,
+        user: item.user,
+        awardedBy: actor
+          ? { id: actor.id, name: `${actor.firstName} ${actor.lastName}`.trim(), email: actor.email }
+          : null,
+      }
+    }),
     total,
     page: query.page,
     limit: query.limit,
     totals: { awarded: income._sum.amount ?? 0, spent: Math.abs(outcome._sum.amount ?? 0) },
+  })
+})
+
+/**
+ * Гистограмма дохода: начисленные и списанные IT Coins по дням.
+ * Дни без движений возвращаются нулями — график не рвётся.
+ */
+const coinChartQuerySchema = z.object({
+  days: z.coerce.number().int().min(7).max(90).default(14),
+})
+
+function dayKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+adminRouter.get('/coins/chart', validate(coinChartQuerySchema, 'query'), async (req, res) => {
+  const { days } = req.query as unknown as z.infer<typeof coinChartQuerySchema>
+
+  const from = new Date()
+  from.setHours(0, 0, 0, 0)
+  from.setDate(from.getDate() - (days - 1))
+
+  const transactions = await prisma.coinTransaction.findMany({
+    where: { createdAt: { gte: from } },
+    select: { amount: true, createdAt: true },
+    take: 20000,
+  })
+
+  const buckets = new Map<string, { awarded: number; spent: number }>()
+  for (let index = 0; index < days; index += 1) {
+    const date = new Date(from)
+    date.setDate(from.getDate() + index)
+    buckets.set(dayKey(date), { awarded: 0, spent: 0 })
+  }
+
+  for (const item of transactions) {
+    const bucket = buckets.get(dayKey(item.createdAt))
+    if (!bucket) continue
+    if (item.amount > 0) bucket.awarded += item.amount
+    else bucket.spent += Math.abs(item.amount)
+  }
+
+  const series = [...buckets.entries()].map(([date, values]) => ({ date, ...values }))
+
+  res.json({
+    days: series,
+    totals: {
+      awarded: series.reduce((sum, day) => sum + day.awarded, 0),
+      spent: series.reduce((sum, day) => sum + day.spent, 0),
+    },
   })
 })
 

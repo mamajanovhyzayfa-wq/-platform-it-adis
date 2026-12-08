@@ -17,6 +17,8 @@ import { ApplicationsModule } from './modules/applications/applications.module.j
 import { LeadsModule } from './modules/leads/leads.module.js'
 import { PaymentsModule } from './modules/payments/payments.module.js'
 import { ManagerModule } from './modules/manager/manager.module.js'
+import { ParentModule } from './modules/parent/parent.module.js'
+import { SupportModule } from './modules/support/support.module.js'
 import { HealthController } from './health.controller.js'
 import { NotFoundModule } from './not-found.module.js'
 
@@ -45,6 +47,8 @@ import { NotFoundModule } from './not-found.module.js'
     ApplicationsModule,
     PaymentsModule,
     ManagerModule,
+    ParentModule,
+    SupportModule,
     // Последним: catch-all 404 не должен перехватывать маршруты других модулей.
     NotFoundModule,
   ],

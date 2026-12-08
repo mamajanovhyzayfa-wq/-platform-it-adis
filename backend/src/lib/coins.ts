@@ -39,7 +39,7 @@ export function testReward(percent: number): number {
 }
 
 /** Фиксированные награды за действия. */
-export const COIN_RULES = { attendance: 3 } as const
+export const COIN_RULES = { attendance: 3, lesson: 5 } as const
 
 export async function awardCoins(
   tx: Prisma.TransactionClient,

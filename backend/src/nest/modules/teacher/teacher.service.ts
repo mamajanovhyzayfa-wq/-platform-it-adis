@@ -16,9 +16,19 @@ export const submissionQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 })
 
+/** Новый курс создаётся черновиком: преподаватель наполняет его модулями и уроками. */
+export const createCourseSchema = z
+  .object({
+    title: z.string().trim().min(3, 'Название — не короче 3 символов').max(200),
+    description: z.string().trim().min(10, 'Описание — не короче 10 символов').max(5000),
+  })
+  .strict()
+
+export type CreateCourseInput = z.infer<typeof createCourseSchema>
+
 export const reviewSchema = z
   .object({
-    score: z.number().int().min(0).max(100),
+    score: z.number().int().min(1).max(100),
     comment: z.string().trim().max(4000).optional(),
     returnForRevision: z.boolean().default(false),
   })
@@ -105,6 +115,7 @@ export class TeacherService {
           orderBy: { position: 'asc' },
           select: {
             id: true,
+            title: true,
             _count: { select: { lessons: true } },
             lessons: { select: { durationMinutes: true, publishedAt: true } },
           },
@@ -122,6 +133,77 @@ export class TeacherService {
     return {
       items: courses.map((course) => this.toCourseCard(course)),
     }
+  }
+
+  /**
+   * Создание собственного курса. Курс сохраняется в БД черновиком (DRAFT),
+   * автор — текущий преподаватель; slug строится из названия и не повторяется.
+   */
+  async createCourse(input: CreateCourseInput, userId: string, role: RoleName) {
+    this.assertStaff(role)
+
+    const slug = await this.uniqueCourseSlug(input.title)
+
+    const created = await this.prisma.client.course.create({
+      data: {
+        title: input.title,
+        slug,
+        description: input.description,
+        teacherId: userId,
+        status: 'DRAFT',
+        level: 'BEGINNER',
+      },
+      select: {
+        ...select,
+        modules: {
+          orderBy: { position: 'asc' },
+          select: {
+            id: true,
+            title: true,
+            _count: { select: { lessons: true } },
+            lessons: { select: { durationMinutes: true, publishedAt: true } },
+          },
+        },
+        enrollments: { select: { progress: true } },
+        homework: { select: { _count: { select: { submissions: { where: { status: 'SUBMITTED' } } } } } },
+      },
+    })
+
+    await writeAudit({
+      actorId: userId,
+      action: 'course.created',
+      entity: 'course',
+      entityId: created.id,
+      metadata: { slug, status: created.status },
+    })
+
+    return this.toCourseCard(created)
+  }
+
+  /** Транслитерация названия в slug с суффиксом при совпадении. */
+  private async uniqueCourseSlug(title: string): Promise<string> {
+    const map: Record<string, string> = {
+      а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y',
+      к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
+      х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+    }
+    const base =
+      title
+        .toLowerCase()
+        .split('')
+        .map((char) => map[char] ?? char)
+        .join('')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 70) || 'course'
+
+    let candidate = base
+    let suffix = 2
+    while (await this.prisma.client.course.findUnique({ where: { slug: candidate }, select: { id: true } })) {
+      candidate = `${base}-${suffix}`
+      suffix += 1
+    }
+    return candidate
   }
 
   /** Полная программа курса для редактора: модули, уроки и счётчики. */
@@ -718,7 +800,7 @@ export class TeacherService {
     status: string
     createdAt: Date
     category: { id: string; slug: string; title: string; icon: string | null } | null
-    modules: Array<{ id: string; _count: { lessons: number }; lessons: Array<{ durationMinutes: number; publishedAt: Date | null }> }>
+    modules: Array<{ id: string; title: string; _count: { lessons: number }; lessons: Array<{ durationMinutes: number; publishedAt: Date | null }> }>
     enrollments: Array<{ progress: number }>
     homework: Array<{ _count: { submissions: number } }>
   }) {
@@ -734,6 +816,7 @@ export class TeacherService {
       status: course.status,
       createdAt: course.createdAt,
       category: course.category,
+      modules: course.modules.map((module) => ({ id: module.id, title: module.title })),
       modulesCount: course.modules.length,
       lessonsCount: lessons.length,
       publishedLessonsCount: lessons.filter((lesson) => lesson.publishedAt !== null).length,

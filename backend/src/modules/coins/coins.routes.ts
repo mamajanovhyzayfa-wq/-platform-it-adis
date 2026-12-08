@@ -8,11 +8,19 @@ import { writeAudit } from '../../lib/audit.js'
 
 export const coinsRouter = Router()
 
-const awardSchema = z.object({
-  studentId: z.string().uuid(),
-  amount: z.number().int().min(1).max(1000),
-  reason: z.string().trim().min(3).max(200),
-})
+/** Ручная корректировка: положительная сумма — начисление, отрицательная — списание. */
+const awardSchema = z
+  .object({
+    studentId: z.string().uuid(),
+    amount: z
+      .number()
+      .int()
+      .min(-1000)
+      .max(1000)
+      .refine((value) => value !== 0, 'Сумма не может быть нулевой'),
+    reason: z.string().trim().min(3, 'Укажите причину').max(200),
+  })
+  .strict()
 
 coinsRouter.get('/balance', requireAuth, async (req, res) => {
   const balance = await prisma.coinBalance.findUnique({ where: { userId: req.auth!.userId } })
@@ -45,7 +53,13 @@ coinsRouter.get('/history', requireAuth, async (req, res) => {
   })
 })
 
-/** Начисление возможно только серверной операцией с указанием причины и автора. */
+/**
+ * Ручное начисление или списание IT Coins.
+ *
+ * Сумма со знаком, причина обязательна, автор операции сохраняется в транзакции
+ * и в аудите. Списание не может увести баланс в минус — иначе ученик не сможет
+ * обменять награды и цифры в отчётах разойдутся.
+ */
 coinsRouter.post('/award', requireAuth, requireRole('TEACHER', 'ADMIN'), validate(awardSchema), async (req, res) => {
   const { studentId, amount, reason } = req.body
   const student = await prisma.user.findFirst({ where: { id: studentId, role: 'STUDENT', deletedAt: null } })
@@ -56,6 +70,13 @@ coinsRouter.post('/award', requireAuth, requireRole('TEACHER', 'ADMIN'), validat
       where: { studentId, course: { teacherId: req.auth!.userId } },
     })
     if (!taught) throw badRequest('Ученик не закреплён за вашими курсами')
+  }
+
+  if (amount < 0) {
+    const current = await prisma.coinBalance.findUnique({ where: { userId: studentId }, select: { balance: true } })
+    if ((current?.balance ?? 0) + amount < 0) {
+      throw badRequest(`Недостаточно IT Coins: на балансе ${current?.balance ?? 0}, списать можно не больше`)
+    }
   }
 
   const [transaction, balance] = await prisma.$transaction([
@@ -73,14 +94,14 @@ coinsRouter.post('/award', requireAuth, requireRole('TEACHER', 'ADMIN'), validat
     data: {
       userId: studentId,
       type: 'COINS_AWARDED',
-      title: `+${amount} изикоинов`,
+      title: `${amount > 0 ? '+' : '−'}${Math.abs(amount)} изикоинов`,
       body: reason,
     },
   })
 
   await writeAudit({
     actorId: req.auth!.userId,
-    action: 'coins.awarded',
+    action: amount > 0 ? 'coins.awarded' : 'coins.deducted',
     entity: 'user',
     entityId: studentId,
     metadata: { amount, reason },
